@@ -647,7 +647,7 @@ static void tally_add(struct tally *tl, u32 k, float zw, float z)
     }
 }
 
-/* the exit criterion of docs/plans/z24.md: the D16 rule, apart from
+/* the exit criterion of docs/history/plans/z24.md: the D16 rule, apart from
  * values within 1/64 of a 16-bit step of its edges */
 #define D16_OK(tl) ((tl)->bad[MD_D16] == 0 || (tl)->d16_edge <= 1.0 / 64)
 

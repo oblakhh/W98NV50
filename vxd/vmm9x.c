@@ -36,6 +36,12 @@ __declspec(naked) u32 __cdecl vmm_page_free(u32 handle, u32 flags)
     VMM_JMP(VMM__PageFree)
 }
 
+__declspec(naked) u32 __cdecl vmm_copy_page_table(u32 page, u32 pages, u32 *buf, u32 flags)
+{
+    (void)page; (void)pages; (void)buf; (void)flags;
+    VMM_JMP(VMM__CopyPageTable)
+}
+
 __declspec(naked) u32 __cdecl vmm_map_phys_to_linear(u32 phys, u32 bytes, u32 flags)
 {
     (void)phys; (void)bytes; (void)flags;

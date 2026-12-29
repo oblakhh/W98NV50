@@ -48,6 +48,9 @@ In this document: [Outputs and connectors](#outputs-and-connectors),
 | port 1 | 0 | 0 ANALOG on DAC1 (`or` 2), 1 TMDS on SOR0 (`or` 1) | port 0, PNVIO 0xe138 | DVI-I-1 (`disp-probe`, 2026-11-08) |
 | port 2 | 1 | 2 ANALOG on DAC2 (`or` 4), 3 TMDS on SOR1 (`or` 2) | port 1, PNVIO 0xe150 | DVI-I-2, presumably (not checked) |
 
+That is the GTS 250 and the 8800 GT. The 9800 GT's three ports are in
+[9800gt.md](9800gt.md) "Outputs".
+
 Every entry may use either head. A connector's two entries share its DDC
 lines, so one EDID read serves both (`disp-probe`, 2026-11-08). The G92
 uses nouveau's g84 display class and g84 devinit
@@ -68,15 +71,15 @@ core when the card's configuration space names it
 | --- | --- | --- | --- |
 | 0, DVI-I | 1 TMDS on SOR0 (link 3), 2 ANALOG on DAC2 | port 1 | as port 1 |
 | 1, HDMI | 3 TMDS on SOR1 (link 1) | port 2 | as port 2, without infoframes |
-| 2, VGA | 0 ANALOG on DAC1 | port 0 | no: the native path has two ports, connectors 0 and 1 |
+| 2, VGA | 0 ANALOG on DAC1 | port 0 | as port 3 |
 
 Only the connector fields move: the hashes that pick the display
 scripts stay the same. The open logs `vbios: the XFX GeForce GTS 250
 (subsystem 1682:2605), PCI 10de:0615: its DCB entries 0-3 replaced by
 nouveau's`. The repair has run on no card: it is that image's table
 with nouveau's values (`test_bios`, `nv50tool dcb --rom ... --subsys
-1682:2605`, 2026-12-14). On that board a screen on the VGA connector
-gets no picture from the native path.
+1682:2605`, 2026-12-14). The connector table names DVI-I twice, so the
+tab shows that board's three ports without their sockets' names.
 
 - **Head-to-OR routing is a core-channel method**, `SOR_SET_CONTROL(or)`
   at 0x600 + or x 0x40 (`cl507d.h`): nouveau only reads the result back at
@@ -113,8 +116,7 @@ gets no picture from the native path.
   0 our code reads the analog monitor's EDID (i2c port 0) and DAC1 drives
   it at its preferred 1920x1200 with the right colours (`nv50tool
   disp-set --out 0 --keep`, card B, judged by eye at the monitor,
-  2026-12-06). Card B's port 2 shows no analog green, a fault of that
-  board (`docs/hw/gts250.md` "The two boards").
+  2026-12-06).
 - **Hot-plug.** nouveau learns of a plug from the GPIO lines' interrupt
   (`subdev/gpio/nv50.c`: enable 0xe050, status 0xe054, the hot-plug lines
   named in the DCB's GPIO table) and then looks at the connector the way
@@ -155,7 +157,7 @@ gets no picture from the native path.
   screen on port 1 as the primary, the capture device on port 2 through
   a DVI-D-to-HDMI cable, plugged by hand, 2026-12-05). At one
   boot port 2's DDC gave no EDID and the load test found nothing. The
-  rescan with the GeForce tab shown found "HJW HD TO USB" on port 2 81
+  rescan with the driver's tab shown found "HJW HD TO USB" on port 2 81
   s into that boot, and nv50.drv set the mode again with it as the
   second screen at 1920x1080. The boot after found it at once. Pulled
   with the page open: the first
@@ -163,8 +165,7 @@ gets no picture from the native path.
   dropped it ("Port 2: nothing found"), and the next mode set turned
   head 1 off. Plugged in again: found at the next rescan, the mode set
   again with the second screen, the picture back on the capture
-  device. Screens swapped between the ports and an analog screen at the
-  test PC are not run (`docs/open-points.md`, "Hands-on tests").
+  device.
 - **A screen pulled from a DAC a head drives**: the load test cannot run
   on a driven DAC, so only the DDC lines can tell. A screen's DDC
   answers at address 0x50 (`disp-probe`, 2026-11-08), nothing answers
@@ -197,6 +198,9 @@ DTD = DMT 1920x1200@60 exactly (193.25 MHz, total 2592x1245, sync -+,
 On a DVI-I port through a DVI-to-HDMI cable. A convenience, not a
 reference sink:
 
+- **It can stop answering on the DDC lines** with its stream open and the
+  hotplug pin on "plugged". It still shows the picture it is sent.
+  Pulling its USB plug brings the EDID back (2026-12-26).
 - **It presents an EDID only while its video stream is open.** With the
   dongle idle nouveau saw both DVI-I connectors disconnected and no
   EDID. With a reader on its video device, DVI-I-1 connected with a
@@ -243,7 +247,9 @@ reference sink:
   VBIOS's text raster armed (0x610af8 `020d0320`, 25.18 MHz), the VBIOS
   holding EVO (0x6194e8 `0x803`, 0x610200 `0d07001b`). The card sends
   the picture. The way back to the desktop worked every time (test PC,
-  2026-11-15). The cause at 25 MHz is inferred.
+  2026-11-15). The cause at 25 MHz is inferred. The start-up screens
+  use the same raster and can stay dark the same way, on the 9800 GT's
+  HDMI socket too.
 - On the VBE path it changes the VBIOS's mode list and outputs ("Mode
   list").
 
@@ -297,6 +303,11 @@ reference sink:
   VBIOS clears the framebuffer with `rep stosw` through the banked 64 KB
   VGA window (C000:4535), and under passthrough QEMU traps every one of
   those writes: a 1600x1200x32 set takes about a minute (VM, 2026-11-01).
+- The VBIOS seems to clear the picture, not all video memory: in the VM
+  4F02h for 800x600x8 takes 6.0 s with the clear and 0.3 s without, where
+  the VDD needs 56 s to write 14 MB through the same window. This is
+  inferred from the times (2026-12-26), the memory behind the picture was
+  not read.
 - 4F06 (logical scanline): at 800x600x8 the VBIOS gives 832 bytes when
   asked for an aligned pitch (2026-11-02). The 2D engine needs 64-byte
   pitches.
@@ -375,6 +386,23 @@ reference sink:
 
 ### Framebuffer address
 
+BAR1 shows the same memory as the VBE modes' window in a full-screen DOS
+box, after the driver's release and the VBIOS's mode set: 4 KB written
+by the program at 0, 1 MB, 2.6 MB, 8 MB and in the last page of the 14 MB
+read back equal through BAR1, and what the driver writes through BAR1
+(all but the first of these) is what the program reads (`VBEPACE` phase
+`s`, VM, 9800 GT). `rep movsd` through BAR1 writes a 4 KB page in 1.4 us
+in the VM and reads one in 680 us (2026-12-26). An `INVLPG` with the read
+that follows costs 68 ns.
+
+In a VBE mode the pitch in 8-byte units is in CR13 (64h for 800 bytes),
+its upper bits in CR3B (4F06h with 2560 and 5120 bytes: 40h and 1, 80h
+and 2).
+The bank of the A0000h window is in CR1C to CR1F, in units of 32 KB: 4F05h
+and the protected-mode interface write CR1C, CR1D, CR1E and CR1F with the
+low and high byte of twice the bank for both the read and the write
+window.
+
 - **Every VBE mode's PhysBasePtr is BAR3 + 16 MiB**, not BAR1: 0xFB000000
   in the VM (BAR3 at 0xFA000000, 32 MiB, QEMU `info mtree`: "BAR 3
   mmaps[0]", 2026-11-01), `f7000000` on the test PC (`LFBTEST`,
@@ -412,13 +440,12 @@ reference sink:
   full-screen DOS box: 101h and 112h set (4F02h answers 004F), the 15
   palette bars and the eight colour bars in their white frame on the
   capture device for the hold, the desktop back (test PC, card A,
-  2026-11-15). Mode 118h has attribute bit 0 clear. Mode 115h
-  (800x600x32) gave no signal before the alias and was not tried after. Checked without the card:
-  `core/tests/test_bar3.c` decodes every BAR3 page from the BAR3 VM's
-  page table (BAR3 + 16 MiB + x = VRAM x for each x < 16 MiB, and a full
-  carve-out fails its allocation with no access past BAR3 + 16 MiB), and
-  the simgpu phase of `core/tests/sim/test_sim_bringup.c` reads and
-  writes the alias through the model's page-table walk.
+  2026-11-15). Mode 118h has attribute bit 0 clear. Checked without the
+  card: `core/tests/test_bar3.c` decodes every BAR3 page from the BAR3
+  VM's page table (BAR3 + 16 MiB + x = VRAM x for each x < 16 MiB, and a
+  full carve-out fails its allocation with no access past BAR3 + 16
+  MiB), and the simgpu phase of `core/tests/sim/test_sim_bringup.c`
+  reads and writes the alias through the model's page-table walk.
 - Banked modes (the 0xA0000 window, `VGATEST`'s 0101h) do not go through
   BAR3.
 - **The BAR modes outlive a session that ends without a fini**: QEMU's
@@ -521,8 +548,7 @@ ports 3D4/3D5), 2026-11-02:
 ### Palette
 
 - In VBE's 8 bpp modes the palette works through the VGA DAC ports
-  (640x480x8, VBE 0x101: colours right) (2026-11-01). Whether DAC port
-  writes change the LUT in the direct-colour VBE modes is not measured.
+  (640x480x8, VBE 0x101: colours right) (2026-11-01).
 - **The display engine mirrors the DAC at 0x619800**, and writing it is
   the DAC the display uses: a 256-entry SetEntries through the ports
   takes 8.4 ms (768 trapped OUTs in the system VM), through the VxD's
@@ -920,8 +946,7 @@ border makes the edges exact), 2026-11-08:
   of 1235 (`SCANOUT_STATUS` pic_first 31, pic_lines 1200), which leaves
   35 lines, 0.47 ms at 59.95 Hz, in which a copy into the desktop does
   not race the raster (the OpenGL swap's vsync, 2026-11-16).
-- One start is pending at a time. The depth of the EVO UPDATE queue is
-  not measured.
+- One start is pending at a time.
 
 ### The LUT: palette and gamma
 
@@ -1150,18 +1175,17 @@ VBIOS do:
   mode set, the VBIOS keeps a connected screen's output there.** The
   driver's release in PRE_HIRES_TO_VGA (`nv50_native_dos_prepare`,
   `DosSecond`) sets head 0 again with both screens' outputs and head 1
-  off, one UPDATE (the driver's clone case: nouveau drives one output
-  resource a head, so there is no dump to compare). On the test PC (card
-  A, port 2 the primary: head 0 on SOR1 at 1920x1200, head 1 on SOR0 at
+  off, one UPDATE (the driver's clone case). On the test PC (card A,
+  port 2 the primary: head 0 on SOR1 at 1920x1200, head 1 on SOR0 at
   1080p. Duke Nukem 3D started from the desktop, 2026-11-19) the call
   found 0x610b70 `00000102`, 0x610b78 `00002101`. The fold (SOR0 onto
-  head 0, head 1 off) took 41 ms, the whole call 43 ms. POST_HIRES_TO_VGA
-  came 151 ms after the release with 0x610b70 `00003101`, 0x610b78
-  `00002101`, head 0 at the VBIOS's 800x525 raster and head 1 stopped:
-  both screens showed the game, and 7.7 minutes later the way back set
-  both heads at the first attempt. The VDD's table is at 0xC0083570
-  there, 62 entries. With port 1 the primary both screens show the DOS
-  program too (test PC, the build of 2026-11-19).
+  head 0, head 1 off) took 41 ms, the whole call 43 ms.
+  POST_HIRES_TO_VGA came 151 ms after the release with 0x610b70
+  `00003101`, 0x610b78 `00002101`, head 0 at the VBIOS's 800x525 raster
+  and head 1 stopped: both screens showed the game, and 7.7 minutes
+  later the way back set both heads at the first attempt. The VDD's
+  table is at 0xC0083570 there, 62 entries. With port 1 the primary both
+  screens show the DOS program too (test PC, the build of 2026-11-19).
 - **An output with nothing connected is detached by the VBIOS.** In the
   VM (`RescanTest` 1: a made-up analog screen on port 2, head 1 on DAC2,
   port 1 driven blind on DAC1): before the call 0x610b60 `1`, 0x610b68
@@ -1310,8 +1334,7 @@ in `vxd/design.md`). The hardware facts behind it:
   end) changed from `d` to `8` under CR10 = `59` the bit's length went
   from 106 us to 396 us (15 lines) in the VM, while head 0's armed raster
   stayed as it was (0x610b04 `0003007f`): the head's sync does not
-  change, only the bit (VM, 2026-11-19). Whether a screen's sync on a PC
-  changes with it is not looked at.
+  change, only the bit (VM, 2026-11-19).
 - A program that waits for the bit and then writes the start writes
   after the line the display takes it on (480 for an unscaled raster,
   "Display start (VGA CRTC)"), so its start is shown from the frame after
@@ -1363,9 +1386,10 @@ nothing is trapped for it):
   frame after the one before and 1147 two (test PC, 2026-11-19). With PAT
   write-combining 82 % of its frames in one frame and 14 % in two,
   against 65 % and 28 % uncached (test PC, the build of
-  2026-11-19). The columns stay the limit: what would make them fast is
-  ordinary memory under the program's framebuffer with a copy to the
-  card at each flip (the shadow framebuffer, `docs/plans/shadowfb-plan.md`).
+  2026-11-19). Columns are fast only in ordinary memory, which is what
+  the shadow framebuffer gives a program (`vxd/design.md` section 11):
+  a page in columns takes 0.86 ms instead of 18 to 22 in the VM, and Duke
+  Nukem 3D has 97 % of its frames in one (test PC, 2026-12-27).
 
 #### The driver does not hold a DOS program up
 
@@ -1776,8 +1800,7 @@ capture device on port 1, the analog monitor on port 2), 2026-11-08:
 
 ## Not understood
 
-Hardware behaviour seen and not explained. The work items that would
-settle them, where any, are in `docs/open-points.md` (section Display).
+Hardware behaviour seen and not explained.
 
 - **0x610200 bit 25**: set by an UPDATE pushed into the channel after the
   VBIOS's mode set ("Release and DOS boxes"), and what the engine does

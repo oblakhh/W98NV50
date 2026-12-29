@@ -416,17 +416,11 @@ Then `make hw-test`, the stress test and the guest test programs
 
 - **Which addresses raise a PBUS MMIO read fault.** Only a rate-limited
   sample is known ("MMIO quirks"). Reading 0x9084 after each register
-  over VFIO would give the full set. What `nv50tool dump` does about
-  them is in `docs/open-points.md`.
-- **A card nouveau never touched since power-on under vfio's bus
-  reset** after a power-off (not a warm reboot) is not observed.
-- **D3hot** is never observed. The precaution stays.
+  over VFIO would give the full set.
 - **The VBE mode list after the driver.** After W98NV50 and "Restart
   in MS-DOS mode" the VBIOS offers no mode above 800x600 (4F00h, the
   8800 GT in the VM, 2026-12-15). Its display state, the DACs' and
-  SORs' control and the DDC lines are the suspects. Whether a PC shows
-  it too is not checked.
+  SORs' control and the DDC lines are the suspects.
 - **MTRR.VXD in the VM**: why it refuses BAR1 there (`c00000bb`), and
   how vmdisp9x's vesamini logged "MTRR write-combining over the LFB"
-  there (2026-11-01) while it refuses. Whether guest MTRRs take effect
-  at all under nested paging is not checked.
+  there (2026-11-01) while it refuses.

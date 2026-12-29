@@ -101,7 +101,29 @@ void vxd_disp_tick_stop(void);
 /* minivdd.c: the VDD's mini-VDD functions registered (Init_Complete of a
  * boot load; the `MiniVDD` registry switch) */
 void vxd_minivdd_register(struct vxd_state *v);
-void vxd_minivdd_switches(void);                 /* DosSecond, DosFlip: at every MODE_SET */
+void vxd_minivdd_switches(void);                 /* DosSecond, DosFlip: at every MODE_SET and SETTINGS_SET */
 void vxd_minivdd_vm_gone(u32 vm);                /* VM_Not_Executeable */
+
+u32  vxd_minivdd_crtc_vm(void);                  /* the VM that owns the display */
+u32  vxd_minivdd_flip_vm(void);                  /* the VM whose display start is trapped, 0: none */
+
+/* shadow.c: the shadow of the VBE modes' linear framebuffer (ShadowLfb,
+ * default 0: nothing of it runs) */
+extern nv_bool vxd_shadow_on;
+nv_bool vxd_shadow_switches(struct vxd_state *v, nv_bool need);     /* at every MODE_SET */
+void vxd_shadow_minivdd(u32 fn, u32 vm, const struct client_regs *r, u32 edx);
+void vxd_shadow_flip(u32 vm, u32 start);         /* before a display start (4-byte units) is written */
+void vxd_shadow_bank(u32 vm);                    /* a write to CR1C to CR1F */
+void vxd_shadow_vm_gone(u32 vm, const char *why);
+void vxd_shadow_stop(void);                      /* Windows goes down */
+
+/* dostrace.c: TEST HOOK, DosTrace: what comes around a full-screen DOS
+ * program, logged; off (NV_FALSE, nothing registered) in normal use */
+extern nv_bool vxd_dostrace_on;
+nv_bool vxd_dostrace_start(struct vxd_state *v);
+void vxd_dostrace_minivdd(u32 fn, u32 vm, struct client_regs *r, u32 eax, u32 edx);
+void vxd_dostrace_control(u32 msg, u32 vm, u32 edx, u32 esi);
+void vxd_dostrace_crtc(u32 index, u32 data);
+void vxd_dostrace_inside(u32 in);
 
 #endif

@@ -187,8 +187,8 @@ void nv50_evo_mthd1(struct nv50_core *c, u32 mthd, u32 data)
  * M3's first try left ACCESSRW at USEVM (0x0011003d) and the EVO refused
  * the handle, SET_CONTEXT_DMA_NOTIFIER -> ERROR 4 INVALID_ARG code 84 on
  * the card (docs/history/hardware-2026-12-13.md 2026-11-08); with READ_WRITE it works. Why a display
- * ctxdma with no VM behind it needs the access mode spelled out is open
- * (docs/open-points.md). */
+ * ctxdma with no VM behind it needs the access mode spelled out is not
+ * understood (docs/hw/display.md "Not understood"). */
 void nv50_evo_dmaobj_vram(struct nv50_core *c, struct nv50_gpuobj *o, u64 start, u64 limit)
 {
     NV_SRC("engine/dma/usernv50.c:51-57 nv50_dmaobj_bind (disp ctxdma, VRAM, RW, priv US, part 256)");

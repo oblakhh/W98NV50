@@ -36,6 +36,7 @@
 #define VMM__HeapFree             0x0051
 #define VMM__PageAllocate         0x0053
 #define VMM__PageFree             0x0055
+#define VMM__CopyPageTable        0x0061
 #define VMM__MapPhysToLinear      0x006C
 #define VMM__SelectorMapFlat      0x006E
 #define VMM__GetDescriptor        0x007B
@@ -190,6 +191,9 @@ u32 __cdecl vmm_heap_free(u32 addr, u32 flags);
 unsigned long long __cdecl vmm_page_allocate(u32 pages, u32 type, u32 vm, u32 align_mask,
                                              u32 min_phys, u32 max_phys, u32 *phys, u32 flags);
 u32 __cdecl vmm_page_free(u32 handle, u32 flags);
+/* the page-table entries of `pages` pages from linear page number `page`
+ * on, copied to buf; 0 on failure */
+u32 __cdecl vmm_copy_page_table(u32 page, u32 pages, u32 *buf, u32 flags);
 /* 0xFFFFFFFF on failure */
 u32 __cdecl vmm_map_phys_to_linear(u32 phys, u32 bytes, u32 flags);
 /* linear base of a selector in that VM's GDT/LDT, 0xFFFFFFFF on failure */
@@ -261,8 +265,11 @@ void vpicd_force_default_behavior(u32 handle);
 #define MINIVDD_DISABLE_TRAPS              14u
 #define MINIVDD_VIRTUALIZE_CRTC_IN          16u
 #define MINIVDD_VIRTUALIZE_CRTC_OUT         17u
+#define MINIVDD_PRE_HIRES_SAVE_RESTORE     39u
 #define MINIVDD_POST_HIRES_SAVE_RESTORE    40u
-#define MINIVDD_VESA_CALL_POST_PROCESSING  47u
+#define MINIVDD_VESA_SUPPORT               41u     /* before the VBIOS runs a VBE call */
+#define MINIVDD_CHECK_SCREEN_SWITCH_OK     43u
+#define MINIVDD_VESA_CALL_POST_PROCESSING  47u     /* after it */
 #define MINIVDD_PRE_INT_10_MODE_SET        48u
 #define MINIVDD_NFUNC_40                   49u     /* the table of Windows 95 */
 #define MINIVDD_NFUNC                      62u     /* the table of Windows 98 */

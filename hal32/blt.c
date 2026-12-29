@@ -417,8 +417,8 @@ void blt_ms(u64 dst, DWORD dst_pitch, u64 src, DWORD src_pitch, DWORD fmt, const
     }
     pb_nv50_2d_operation(PB(), NV50_2D_OPERATION_SRCCOPY, 0);
     pb_nv50_2d_color_key(PB(), 0, 0, 0);
-    if (dst_pitch) pb_nv50_2d_surface(PB(), 0, dst, dst_pitch, b->dw, b->dh, fmt);
-    else pb_nv50_2d_surface_tiled(PB(), 0, dst, 0, b->dw, b->dh, fmt);
+    if (dst_pitch) pb_nv50_2d_surface(PB(), 0, dst, dst_pitch, b->tw, b->th, fmt);
+    else pb_nv50_2d_surface_tiled(PB(), 0, dst, 0, b->tw, b->th, fmt);
     if (src_pitch) pb_nv50_2d_surface(PB(), 1, src, src_pitch, b->sw, b->sh, fmt);
     else pb_nv50_2d_surface_tiled(PB(), 1, src, 0, b->sw, b->sh, fmt);
     pb_nv50_2d_blit_ctl(PB(), b->control, 0, 0, b->dw, b->dh, b->du_int, b->du_frac, b->dv_int, b->dv_frac, b->sx_int,
@@ -608,6 +608,26 @@ static BOOL sysmem_copy(LPDDHAL_BLTDATA d)
     return TRUE;
 }
 
+/* Is this Blt how a full-screen program shows its frame? A copy without a
+ * colour key from other video memory onto the memory on show, over more
+ * than half of the screen, by the process in exclusive mode, under vsync
+ * "on". Small Blts, fills, windowed programs and GDI (which does not come
+ * here) are not, and are never held (hal32/design.md section 7, "A Blt
+ * that shows a frame"). */
+static BOOL shows_frame(LPDDHAL_BLTDATA d, const TARGET *dst, const TARGET *src, const RECT *rects, DWORD n)
+{
+    LPDDRAWI_DIRECTDRAW_LCL owner = d->lpDD->lpExclusiveOwner;
+    DWORD i, area = 0;
+    if (!dst->primary && !(dst->rec && dst->rec->window)) return FALSE;
+    if (src->gpu == dst->gpu || !owner || owner->dwProcessId != GetCurrentProcessId()) return FALSE;
+    for (i = 0; i < n; i++) {
+        LONG l = max(rects[i].left, 0), t = max(rects[i].top, 0);
+        LONG r = min(rects[i].right, (LONG)dst->w), b = min(rects[i].bottom, (LONG)dst->h);
+        if (l < r && t < b) area += (DWORD)(r - l) * (DWORD)(b - t);
+    }
+    return area > dst->w * dst->h / 2 && flip_blt_shows((DWORD)d->lpDDDestSurface->lpGbl->fpVidMem);
+}
+
 static DWORD Blt32_body(LPDDHAL_BLTDATA d);
 HAL_ENTRY(, Blt32, LPDDHAL_BLTDATA, "Blt", 10, HAL_FAULT_DD)
 static DWORD Blt32_in(LPDDHAL_BLTDATA d, DWORD *save)
@@ -624,7 +644,7 @@ static DWORD Blt32_in(LPDDHAL_BLTDATA d, DWORD *save)
 static DWORD Blt32_body(LPDDHAL_BLTDATA d)
 {
     TARGET dst, src;
-    BOOL fill, primary, stretch = FALSE, keyed;
+    BOOL fill, primary, stretch = FALSE, keyed, shows;
     const RECTL *db, *sb;
     const RECT *rects;
     DWORD n, i, seq, color = 0, key = 0;
@@ -716,6 +736,7 @@ static DWORD Blt32_body(LPDDHAL_BLTDATA d)
         return DDHAL_DRIVER_HANDLED;
     }
     primary = dst.primary || (!fill && src.primary);
+    shows = !fill && !keyed && shows_frame(d, &dst, &src, rects, n);
     flip_wait_for((DWORD)d->lpDDDestSurface->lpGbl->fpVidMem, fill ? FW_FILL : FW_BLT);  /* not on what is still on screen */
     /* Direct3D render targets: the linear surfaces must hold what was drawn */
     if (!fill && src.rec) shadow_resolve(src.rec);
@@ -774,6 +795,7 @@ static DWORD Blt32_body(LPDDHAL_BLTDATA d)
             pb_nv50_2d_blit(PB(), l, t, r - l, b - t, sx, sy);
         }
     }
+    if (shows) flip_blt_wait();         /* the copy alone is left to kick */
     if (!(seq = submit())) return DDHAL_DRIVER_NOTHANDLED;
     if (dst.rec) {
         dst.rec->last_seq = seq;
@@ -783,7 +805,8 @@ static DWORD Blt32_body(LPDDHAL_BLTDATA d)
     if (!fill && src.rec) src.rec->last_seq = seq;
     if (fill) n_fill++;
     else n_blt++;
-    if (primary) chan_wait(seq, PW_BLT);
+    if (primary || shows) chan_wait(seq, PW_BLT);
+    if (shows) flip_blt_done();
     d->ddRVal = DD_OK;
     return DDHAL_DRIVER_HANDLED;
 }

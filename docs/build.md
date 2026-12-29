@@ -34,7 +34,7 @@ nothing from `ref/`, since the generated files are committed (rule 4).
 | What | For | Where it comes from |
 | --- | --- | --- |
 | `gcc`, `make`, `ar`, `python3` | everything on Linux | distribution (`build-essential`, `python3`) |
-| `python3-pil` | `tools/capture/compare.py` only | distribution |
+| `python3-pil` | `tools/capture/capwatch.py`, `tools/vm/run3dm.sh`, `tools/gen/dxtc_corpus.py` | distribution |
 | Open Watcom 2 (`wcc`, `wcc386`, `wasm`, `wlink`, `wlib`, `wrc`, `wcl`) | `vxd/`, `drv16/`, the Win16 test programs, `make watcom-check`, `make drv16-check` | the `ow-snapshot.tar.xz` of an open-watcom-v2 GitHub release, unpacked into `/opt/watcom` (environment.md). The build image pins a dated one ("The build container") |
 | `i686-w64-mingw32-gcc` (win32 thread model) | `hal32/`, `tab32/`, `tools/win98`, `make mingw-check`, `make ddi-check` | Ubuntu package `gcc-mingw-w64-i686-win32` |
 | `i686-w64-mingw32-windres` | `tab32/` (the tab's dialog resource), the version resources of `hal32/`, `tab32/` and `gl32/` | same package family (binutils-mingw-w64) |
@@ -122,7 +122,7 @@ script runs Python with `-I` (isolated mode).
 | `vxd/` | `build/win98/vxd/nv50core.vxd` | GNU make driving `wcc386` with the flags `watcom_check.py` proves the core with (`-q -wx -we -wcd=303 -fr -s -zl -zls -mf -fpi87 -ei -6s -fp6 -oeatxhn -d0 -zastd=c99 -bt=vxd`). `wlink system win_vxd dynamic`, `option nodefaultlibs`, every segment `PRELOAD NONDISCARDABLE`, the DDB exported as ordinal 1, `clib3s.lib` for the 64-bit helpers only | `tools/gen/w9xfix.py vxd` (LE objects executable, relocation base 0), in place of vmdisp9x's `fixlink -vxd32` |
 | `drv16/` | `build/win98/drv16/nv50.drv` | `wcc` 16-bit, small model (`-q -wx -we -wcd=303 -fr -s -zu -zls -6 -fp6 -zW -bt=windows -ms`), `wasm` for two assembler files, `wrc` resources, `wlink system windows dll` | `wrc` binds the resources, `w9xfix.py expver 4.0` (what `fixlink -40` did), `check_ne.py check --min-expver 4.0` (the dangling-fixup trap, toolchain.md "16-bit NE fixups") |
 | `hal32/` | `build/win98/hal32/nv50hal.dll` | `i686-w64-mingw32-gcc -O2 -march=pentium4 -msse2 -mfpmath=sse -mtune=generic -std=gnu99`, `-shared -nostartfiles -nodefaultlibs -static-libgcc`, entry `_DllMain@12`, image base `0xB0100000` (the shared arena) | `w9xfix.py shared` and `check-shared` (every section shared), `check_imports.py check` against the Win98 SE export lists with `--only-dlls` (kernel32, user32, advapi32: DLLs at one address in every process) |
-| `tab32/` | `build/win98/tab32/nv50cpl.dll` (the "GeForce" page) | MinGW, `-march=i686 -mno-sse -mfpmath=387 -std=c99`, the same DLL recipe | `check_imports.py check` against the export lists |
+| `tab32/` | `build/win98/tab32/nv50cpl.dll` (the pages Output, Games and GeForce) | MinGW, `-march=i686 -mno-sse -mfpmath=387 -std=c99`, the same DLL recipe | `check_imports.py check` against the export lists |
 | `gl32/` | `build/win98/gl32/nv50gl.dll` (the OpenGL ICD) with `nv50gl.map` | MinGW with the HAL's compiler flags (`-march=pentium4 -msse2 -mfpmath=sse`), `gl32/*.c`, `gl/*.c`, `gl/gen/*.c`, `hal32/crt.c`, `pushbuf/`, the shader compiler. `-shared -nostartfiles -nodefaultlibs -static-libgcc`, entry `_DllMain@12`, image base `0x6A000000`, an ordinary DLL (relocations kept, nothing shared). `libk32ord.a` from `hal32/k32ord.def` | `check_imports.py check` against the export lists |
 | `tools/win98/` | `build/win98/<tool>/<tool>.exe` | MinGW for the 32-bit tools (CRT-free, own entry points), Open Watcom `wcl` for the Win16 ones | `check_imports.py` per 32-bit binary, `check_ne.py` per Win16 one |
 
@@ -205,8 +205,8 @@ Derived from it at build time:
 | --- | --- |
 | `nv50core.vxd` | its first log line (`nv50core.vxd x.y.z: static, api ...`) and the DDB's device version (major and minor, `vxd/vxd.h`) |
 | `nv50.drv` | its version resource (`drv16/version.h`, `res/display.rcv`, FILEVERSION x.y.z.0) and `DriverInit`'s first log line |
-| `nv50hal.dll`, `nv50gl.dll`, `nv50cpl.dll` | a version resource each, built by windres (`hal32/version.rc`, included by `hal32/nv50hal.rc`, `gl32/nv50gl.rc` and `tab32/nv50cpl.rc`), and their first log lines (the HAL's `DLL attach`, the ICD's `loaded at`, the tab's `loaded in`) |
-| the GeForce tab | the About box's first line (`W98NV50 x.y.z: nv50core.vxd API ...`) |
+| `nv50hal.dll`, `nv50gl.dll`, `nv50cpl.dll` | a version resource each, built by windres (`hal32/version.rc`, included by `hal32/nv50hal.rc`, `gl32/nv50gl.rc` and `tab32/nv50cpl.rc`), and their first log lines (the HAL's `DLL attach`, the ICD's `loaded at`, the tabs' `loaded in`) |
+| the GeForce tab | About's first line (`W98NV50 x.y.z`) |
 | `nv50gl.dll` | `GL_VERSION` (`1.4.0 W98NV50 x.y.z`, `gl/caps.c`), with `GL_VENDOR` (`W98NV50`) and `GL_RENDERER` (`W98NV50 GeForce GTS 250 (NV92)`, on the 8800 GT `W98NV50 GeForce 8800 GT (NV92)`), which games print in their console |
 | `nvlog.exe` | the header line of `NVLOG.TXT` (`nvlog: W98NV50 driver log, read ... by nvlog x.y.z`) |
 | the kit | `VERSION.TXT`'s first line (`W98NV50 x.y.z, built ...`) and the zip's name (`install/baremetal.sh` reads both strings from the header) |
@@ -224,8 +224,8 @@ release.
 
 The version is for people. The binaries check each other with
 `NV50CORE_API_VERSION` (api.h, rule 3). `GET_INFO` carries no release
-version, and the tab's About box shows the VxD's API next to its own
-version. With `SOURCE_DATE_EPOCH` set, the MinGW DLLs are
+version. The driver's tabs come up only when the VxD's API is the one
+they were built for. With `SOURCE_DATE_EPOCH` set, the MinGW DLLs are
 byte-identical across rebuilds (checked 2026-11-18). Without it, the
 PE header's time stamp differs. Their version resources carry no time
 stamp. nv50.drv's does, the time wrc compiled it, so a rebuild of
@@ -344,73 +344,120 @@ the reference host's, are in [toolchain.md](toolchain.md) "Versions".
 
 ## Continuous integration
 
-`.github/workflows/ci.yaml` builds every push to any branch, every pull
-request and a manual run ("Run workflow" on the Actions page). It builds
-the image with `docker/build-push-action` and keeps its layers in the
-GitHub Actions cache, so a run after the first one takes the image from
-the cache and only builds when the Dockerfile changes. Then it runs, in
-the container, as the runner's user:
+[CONTRIBUTING.md](../CONTRIBUTING.md) "How code gets in" explains the
+branches. These workflows in `.github/workflows/` serve them:
 
-1. `make`,
-2. `make test`,
-3. `make baremetal` (which runs `make win98` first),
+| Workflow | Runs on | Does |
+| --- | --- | --- |
+| `ci.yaml` | a push to a `feature/` or `fix/` branch, a pull request to `devel` or `main`, and by hand | the build |
+| `target.yaml` | every pull request | refuses one to `main` that does not come from `devel` or `hotfix/` |
+| `snapshot.yaml` | a push to `devel` | the build, then the snapshot |
+| `release.yaml` | a merge into `main` | the build, then the release |
+| `build.yaml` | called by the others | the one build they share |
 
-with `SOURCE_DATE_EPOCH` set to the commit's time, so the MinGW DLLs
-carry it as their PE time stamp. The kit `install/out/W98NV50-<version>.zip`
-and `install/out/NV50INFO-<version>.zip` are kept as the run's artifact
-`w98nv50-kit` (Actions > the run > Artifacts). A newer push to the same branch cancels the older run,
-except on `main`.
+A push to another branch starts nothing. To build one anyway, use "Run
+workflow" of `CI` on the Actions page. A pull request from a `feature/` or
+`fix/` branch of this repository is not built a second time: the check
+belongs to the commit, and the push has built it. For the same reason
+`devel` takes a branch's commits as they are once the last one is green,
+and a rebase needs a new build.
+
+The build runs `make`, `make test` and `make baremetal` (which runs
+`make win98` first) in the build container, as the runner's user. The
+image's layers are in the GitHub Actions cache, so it is built anew only
+when the Dockerfile changes. `SOURCE_DATE_EPOCH` is the commit's time,
+which the MinGW DLLs carry as their PE time stamp. The artifact
+`w98nv50-kit` (Actions > the run > Artifacts) has the kit
+`W98NV50-<version>.zip`, `NV50INFO-<version>.zip` and `SHA256SUMS`. A
+newer push to a branch or pull request cancels its older run.
+
+The workflows need no secrets. The publishing jobs ask for `contents:
+write` for the run's own `GITHUB_TOKEN`. A pull request from a fork gets
+a token that can only read.
+
+### Snapshots
+
+Each push to `devel`, a merge included, replaces the kit of the one
+pre-release
+[`snapshot`](https://github.com/oblakhh/W98NV50/releases/tag/snapshot).
+Before the kit is built, `.github/stamp.sh snapshot` gives it the
+version `X.Y.Z-snapshot-YYYYMMDD-HHMM`: `X.Y.Z` is the next release, the
+time that of the commit. The GeForce tab, the log and `VERSION.TXT` show
+it, so a report names the build it is about. The release's text is the
+next version's section of `RELEASE-NOTES.md`.
+
+### Repository settings
+
+GitHub keeps these outside the repository (Settings > Rules and
+General):
+
+- The default branch is `main`.
+- A ruleset for `main`: a pull request is required, with no approvals
+  (nobody can approve their own), the checks `build / kit` and `target`
+  must pass, no force push, no deletion.
+- A ruleset for `devel`: the check `build / kit` must pass, linear
+  history, no force push, no deletion. It requires no pull request and
+  nobody bypasses it.
+- Merge methods: merge commits, squash and rebase are on. The ruleset for
+  `main` allows merge commits only, the linear history of `devel` the
+  other two.
+- "Automatically delete head branches" is on. The ruleset keeps `devel`
+  from being deleted after a release.
 
 ## Releases
 
-`.github/workflows/release.yaml` publishes a GitHub release for every
-tag `vX.Y.Z` you push. Before it builds anything, it checks that the
-INF and the release notes agree with the version of
-`core/include/nv50core/version.h` (`tools/gen/check_version.py`, "The
-version" above), that the tag is `v` and that version, and that
-`RELEASE-NOTES.md` has a section `## W98NV50 X.Y.Z` (a date may follow)
-with text in it, which `.github/release-notes.sh X.Y.Z` prints. The
-workflow stops on a mismatch. Then it builds the
-kit as CI does (`make`, `make test`, `make baremetal` in the
-container) and publishes the release "W98NV50 X.Y.Z" with three files,
-`W98NV50-X.Y.Z.zip`, `NV50INFO-X.Y.Z.zip` and `SHA256SUMS`. Its description is the release
-notes' section followed by a short paragraph on how to install. If the
-release exists already, the workflow replaces its files and leaves its
-text as it is.
+The version on `devel` is always the next release's. Its section in
+`RELEASE-NOTES.md`, `## W98NV50 X.Y.Z` without a date, collects a line
+from every change that users notice.
 
-A manual run of the workflow builds the same files as the artifact
-`w98nv50-release` and publishes nothing. Use it to try a release
-before you tag it.
+**To release:**
 
-Work reaches `main` through pull requests, one topic each, from short
-feature branches. `main` stays buildable and tested on a card, and CI
-uploads the kit of every push as the artifact `w98nv50-kit` for
-testers. A release is a tag on `main`, made when enough has gathered.
+1. Bring `devel` to rest: what is not ready waits in its branch.
+2. If the version or the notes need a last change, bring it to
+   `devel`. A card new in this release has its row in the README's
+   "Supported cards" table, with the version under "Since".
+3. Test that state of `devel`, with the snapshot or a build of your own:
+   the suites of [testing.md](testing.md) in the VM and on the test PC,
+   `make hw-test`, and games. Note the games in `GAMES.md`.
+4. Open a pull request from `devel` to `main`, titled "W98NV50 X.Y.Z". Say
+   in it what was tested on which card.
+5. Merge it with a **merge commit**. A squash would make the two
+   branches differ for good.
+6. `release.yaml` builds the kit, sets the tag `vX.Y.Z` and publishes the
+   release with the section of the notes as its text. The date in the
+   INF's `DriverVer` and in the kit's `RELNOTES.TXT` is the day of the
+   merge (`.github/stamp.sh release`).
+7. Start the next version on `devel`:
 
-To release:
+       git fetch --tags
+       tools/setversion.py --minor     # or --bugfix, --major, or X.Y.Z
 
-1. In a commit of its own, set the new version in
-   `core/include/nv50core/version.h` (`W98NV50_VERSION_MAJOR`,
-   `_MINOR`, `_PATCH`, `_STR` and `_RC`) and in the INF's `DriverVer`
-   (`drv16/nv50.inf`, today's date and the four numbers), and add the
-   section `## W98NV50 X.Y.Z (date)` at the top of `RELEASE-NOTES.md`.
-   A card new in this release gets its row in the README's "Supported
-   cards" table, with the version under "Since". `make test` checks
-   that these agree.
-2. Test CI's own kit before you merge: take the artifact `w98nv50-kit`
-   of the pull request's last run, put exactly those files on the test
-   PC and into the VM, and run the suites of [testing.md](testing.md)
-   on them. The kits built on the host have the same code today, but
-   nothing guarantees it (`docs/plans/container-build.md`).
-3. Bring the commit to `main`. Merge pull requests with a merge commit
-   or by rebase, not by squash, so their commits stay as they are.
-4. Tag the commit on `main` and push the tag:
+   It sets the numbers in `core/include/nv50core/version.h` and in the
+   INF's `DriverVer`, puts a new section on top of `RELEASE-NOTES.md` and
+   the date behind the old one's heading. It commits nothing. The same
+   command changes your mind later: a version that is not released yet
+   gets its section renamed. `--dry-run` shows what it would do.
 
-       git tag -a v0.13.0 -m "W98NV50 0.13.0"
-       git push origin v0.13.0
+`release.yaml` stops before the build when the version is released
+already, when the version's places do not agree
+(`tools/gen/check_version.py`, "The version" above) or when the notes
+have no section for it. The tag comes last, so a failed build leaves
+none: run it again from the Actions page. A second run for the same
+commit replaces the files and leaves the text as it is.
 
-The workflow needs no secrets. It publishes with the run's own
-`GITHUB_TOKEN`, to which the publishing job asks for `contents: write`.
+**An urgent fix** for the released driver, when `devel` cannot be released:
+
+1. Start `hotfix/<topic>` from `main`. It holds the fix, its test, the
+   next patch number (`tools/setversion.py --bugfix`) and its section in
+   the notes.
+2. Test it on a card, open a pull request to `main` and merge it with a
+   merge commit. That publishes it.
+3. Bring it into `devel` at once: start `fix/merge-<version>` from `devel`,
+   merge `main` into it, keep `devel`'s version numbers and both sections
+   of the notes. Push the branch, and when it is green, push it to
+   `devel`. This is the one merge commit there: take "Require linear
+   history" out of the ruleset for that push and put it back. Copying
+   the fix instead would make the version conflict at the next release.
 
 ## Generators and committed generated files
 

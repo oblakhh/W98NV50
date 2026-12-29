@@ -6,6 +6,67 @@ was known not to work, newest first. To install, follow `INSTALL.md`.
 The settings are in `SETTINGS.md`, the tested games in `GAMES.md`, and
 troubleshooting and today's known limits in `TROUBLESHOOTING.md`.
 
+## W98NV50 0.14.0 (2026-12-29)
+
+Every game can have its own settings, VESA DOS games run faster, and
+the HDMI socket of the GeForce 9800 GT works. To update from 0.13.0,
+follow `INSTALL.md` section 7.
+
+### What is new
+
+- **Settings for each game**: give a game its own V-sync, frame limit,
+  antialiasing or anisotropic filtering. All other games keep the
+  general settings. `SETTINGS.md` "Settings for one game" says how, also
+  for games that start through a launcher.
+- **Settings that are easier to find**: the driver's tab in Display
+  Properties > Settings > Advanced... is now three. "Output" has the
+  screens. "Games" has V-sync, the frame limit and the picture quality,
+  for all games or for one. "GeForce" has the fan, DOS games and the
+  card. They fit on the screen at 800x600, and "Copy" puts the lines a
+  report needs on the clipboard.
+- **Faster VESA DOS games**: they draw into ordinary memory now, the
+  shadow framebuffer. Duke Nukem 3D at 800x600 keeps its 60 frames a
+  second in front of a mirror, where it fell to about 21. If a game
+  shows a wrong picture, untick "Faster VESA graphics" on the GeForce
+  tab. `SETTINGS.md` says what it does.
+- **HDMI on the GeForce 9800 GT**: a screen on its HDMI socket works,
+  alone or as one of two. The Output tab names the sockets. A screen
+  the driver cannot identify gets a picture too, on the socket that
+  showed the start-up screens.
+- **No more tearing in games that copy their pictures to the screen**,
+  for example Half-Life in Direct3D. With V-sync "Always on" they wait
+  for the refresh now, and they follow the frame limit.
+- **No more flickering column at the left edge** of older Direct3D
+  games when antialiasing is forced in the driver, for example in
+  Motorhead.
+- **No more black bands** in games that draw on a picture still on the
+  screen, for example the Driver demo with V-sync off. With
+  antialiasing on, set V-sync to "Always on" for these games.
+
+### What it needs
+
+As before: a GeForce GTS 250 (`10DE:0615`), a GeForce 8800 GT
+(`10DE:0611`) or a GeForce 9800 GT (`10DE:0614`) as the PC's only
+display adapter, Windows 98 Second Edition with DirectX 9.0c
+recommended and a CPU with SSE2.
+
+### Tested with
+
+- **A real PC**: the PC of 0.13.0, with a GeForce GTS 250.
+- **A virtual machine**: the one of 0.13.0, with a GTS 250 passed
+  through. HDMI was tested there with a GeForce 9800 GT and an earlier
+  build of this version.
+- **Installing**: from Windows' standard VGA driver, over a removed
+  W98NV50 and over an earlier build.
+- The games in `GAMES.md`.
+
+### Known issues and limits
+
+- **An HDMI screen can stay dark in a full-screen DOS box** when a
+  second screen is on, see `TROUBLESHOOTING.md`.
+- The limits of 0.13.0 stay, except for the HDMI socket. See
+  `TROUBLESHOOTING.md` "Known limits".
+
 ## W98NV50 0.13.0 (2026-12-25)
 
 A third card, the GeForce 9800 GT. Older Direct3D games run faster,

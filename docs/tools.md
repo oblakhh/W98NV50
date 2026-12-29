@@ -61,7 +61,7 @@ what Windows changes after a failed start).
 in a throwaway VM: repeatable for another card or VBIOS, and the only
 way to get the list without a guest), `install-display.sh` (a scripted
 first install of a display driver from a snapshot. Its key sequence
-predates the GeForce tab, so recheck it before you use it).
+predates the driver's tabs, so recheck it before you use it).
 
 ## Linux card tools
 
@@ -160,7 +160,11 @@ full-screen DOS box:
   VBE alias.
 - `VBEPACE`: what a DOS game's timer and page flips meet, measured
   inside the program. With `tools/capture/capwatch.py` on the capture
-  stream it counts frames shown from a wrong start.
+  stream it counts frames shown from a wrong start. Its phases `2`, `a`,
+  `b`, `k` and `r` check that a program finds its pixels again: through a
+  second mapping, a switch to the desktop, the BIOS's text, the bank
+  window (testing.md 2.3, `ShadowLfb`). `d`, `g` and `x` draw as games do:
+  into the page on show, with a long line, whole pages in columns. `s` needs the driver's `DosTrace`.
 - `NV50INFO`: the card-information package, for the owner of a card we
   do not have (the section above).
 

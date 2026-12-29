@@ -1,9 +1,9 @@
 # Display policy
 
-What the driver shows on which screen: the two ports, the primary and the
-second screen, which timings a screen may receive, scaling, and the
-GeForce tab's Display group. It is the user-facing rule set the native
-modesetting (`core/disp/`, API 9) implements; the code's contracts are in
+What the driver shows on which screen: the card's ports, the primary and
+the second screen, which timings a screen may receive, scaling, and the
+driver's Output tab. It is the user-facing rule set the native
+modesetting (`core/disp/`, API 10) implements; the code's contracts are in
 `core/disp/design.md` and what the card does when the policy runs is in
 `docs/hw/display.md` "The display policy, as verified on the card". The
 policy replaced the tab's earlier "Automatic / Digital / Analog / Both"
@@ -13,34 +13,50 @@ A single-screen driver that can mirror to a second screen safely.
 
 ## Ports and screens
 
-- The card's two DVI-I connectors are **port 1** (DCB connector 0) and
-  **port 2** (DCB connector 1). On each port the driver detects the
+- A **port** is one of the card's sockets: **port 1** is the DCB's
+  connector 0, **port 2** connector 1, **port 3** connector 2. A DVI-I
+  socket carries an analog and a digital signal, a VGA or an HDMI socket
+  one of them. The GTS 250 and the 8800 GT have ports 1 and 2, both
+  DVI-I, the 9800 GT has all three (`docs/hw/9800gt.md` "Outputs"). A
+  port the board does not have is not shown anywhere. On each port the
+  driver detects the
   screen (EDID over DDC; else DAC load detection for analog) and its
   signal type by itself; there is no analog/digital choice.
 - **Primary screen**: with one screen connected, that screen, whichever
-  port it is on. With two, port 1, unless the tab declares port 2
-  primary (setting `primary` = 1 | 2, default 1).
+  port it is on. With more, the port the tab names (setting `primary` = 1
+  | 2 | 3, default 1) when it has a screen, else the lowest port with
+  one.
 - **Secondary screen**: off by default (setting `secondary` = off | on),
   e.g. for multi-boot machines whose other OS handles two screens. When
   on, it shows the same picture as the primary on the **second display
   controller with its own timing**: a CRT may run at 85 Hz while a
   capture device on the other port runs at 60. It stays off when no
-  timing inside its declared capabilities fits (below).
+  timing inside its declared capabilities fits (below). It is the lowest
+  port with a screen other than the primary's.
+- **A third screen stays dark**: the card has two display controllers.
+  The tab says which port that is.
 - Settings are stored **per port**, not per screen; the screen limits
   below are checked at every boot and mode set, so a port's history can
   never reach a screen that cannot take it.
 - **Detection**: one EDID read per port (the connector's two DCB entries
   share the DDC lines); the signal type from the EDID's input byte;
   without an EDID an analog screen when the DAC load detect sees one. No
-  screen at all: port 1 is driven blind, both signals at the no-EDID
-  cap. Detection happens at boot (the first MODE_LIST).
-- **Screens plugged in or pulled later** are seen when the GeForce tab is
+  screen at all: the port the VBIOS drives at that moment is driven
+  blind, else port 1, with every signal it has at the no-EDID cap. A
+  screen that answers no DDC so keeps the socket on which it showed the
+  start-up screens. Detection happens at boot (the first MODE_LIST).
+- **The socket's name** (DVI, VGA, HDMI) stands beside the port number in
+  the tab and in `NVSET ports` when the VBIOS's connector table names
+  each kind at most once. A card with two DVI-I sockets gets no names.
+- **Screens plugged in or pulled later** are seen when the Output tab is
   shown, and every 4 s while it is (`DISP_RESCAN`), on every port but the
   primary's: such a screen can become the second screen at once (the tab
-  sends nv50.drv the settings escape when "show the same picture" is on,
+  sends nv50.drv the settings escape when the second screen is on,
   and the mode is set again), never the primary by itself. Head 0 stays
   on the port the session started with until the tab names another
-  primary; the primary rule proper applies again at the next start.
+  primary; the primary rule proper applies again at the next start. The
+  tab shows the setting's port chosen and names it as the next start's
+  in "Current setup".
   Hot-plug interrupts are not used.
 - A primary chosen in the tab that cannot take the desktop mode applies
   at the next start (then 640x480 at 60 Hz if it must) instead of being
@@ -127,14 +143,16 @@ is turned off), so the DOS program shows on both screens; the VBIOS
 keeps a connected screen's output there (`docs/hw/display.md` "Release
 and DOS boxes"). Head 1 comes back with the next mode set.
 
-## The GeForce tab, Display group
+## The Output tab
 
-- Primary screen: Port 1 / Port 2 (each with the detected screen's EDID
-  name and signal type; greyed with one screen).
-- Second screen: show the same picture / off; a note when it stays off
-  because nothing fits.
-- Scaling for port 1 and port 2 (digital screens only).
-- **Identify ports**: shows a large "1" / "2" on each port's screen for
+- "Show the desktop on:": one line per port the card has (each with its
+  socket where it has a name, the detected screen's EDID name and signal
+  type; greyed with one screen, and a port without a screen always).
+  Beside it the scaling of the port (digital screens only).
+- "Same picture on a second screen", and a line that names its port and
+  the port of a third screen, or says why it stays off.
+- "Current setup": the desktop's mode and the timing of its screen.
+- **Identify**: shows a large "1", "2" or "3" on each driven port's screen for
   3 s (per-head, so a mirrored desktop still shows different numbers):
   each head points at its own picture of its port's number (white on
   dark grey); a flip or a mode set ends it early.

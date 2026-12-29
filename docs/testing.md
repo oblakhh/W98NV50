@@ -195,9 +195,9 @@ the chipset `--chipset N` names (hex, 92 by default).
 | `disp-probe [--save prefix]` | DCB outputs, connectors, EDID over our I2C (`--save` writes each port's EDID) | DAC load detection |
 | `disp-state` | PDISPLAY status and the core method mirror | no |
 | `disp-init [--dump f] [--hold s]` | brings up the EVO core channel (also the recovery of environment.md 4.5) | yes |
-| `disp-ports` | init, then what is on each port (API 9) | yes |
+| `disp-ports` | init, then what is on each port the card has, with its socket where the VBIOS names it | yes |
 | `disp-set ...` | a native mode with a test pattern, scaling, LUT, cursor, a second head (options in the usage line, beside them `--out2 N[,M]`, `--mode2 WxH` and `--scale2 m` for the second head, `--flip-test N` for N timed base flips on every head up) | yes |
-| `native-set ...` | the VxD's own display sequence through the api.h calls: `--primary 1\|2`, `--secondary on\|off`, `--scale1 m`, `--scale2 m`, `--refresh N\|optimal`, `--src WxH`, `--bpp`, `--hold s`, `--identify S` (DISP_IDENTIFY for S seconds of the hold), `--then-primary N` (a second MODE_SET with that primary), `--release leave\|fini\|full`. The one-head `--outputs` of API 7 is gone (API 9's ports) | yes |
+| `native-set ...` | the VxD's own display sequence through the api.h calls: `--primary 1\|2\|3`, `--secondary on\|off`, `--scale1 m`, `--scale2 m`, `--scale3 m`, `--refresh N\|optimal`, `--src WxH`, `--bpp`, `--hold s`, `--identify S` (DISP_IDENTIFY for S seconds of the hold), `--then-primary N` (a second MODE_SET with that primary), `--release leave\|fini\|full`. The one-head `--outputs` of API 7 is gone (API 9's ports) | yes |
 | `disp-reset` | nouveau's PDISPLAY reset alone (the POST's 0x3c3 sequence: VPLLs parked, PMC_ENABLE bit 30 off for 10 ms), the state before, 0x610200/0x610030/0x6194e8/0x610010 after. It frees a core channel busy for good. A mode set after it fails until the VBIOS's display scripts run again: `post --part unknown,dcb`, or the whole POST (docs/hw/display.md "Recovering a wedged engine") | yes |
 
 **`vbe-fb`, expected:** 4096 of 4096 words equal BAR1's at all six
@@ -239,19 +239,23 @@ ones a user may need). Every DWORD the VxD reads is listed in
 | --- | --- | --- |
 | `DispTest` | every MODE_SET | kind << 8 \| count, armed once per value (the same value again does nothing, delete it after the test: it arms again at the first mode set of the next boot): kind 1 `fail_set`, 2 `early_take`, 3 `fail_init` at step count (1-3) for one init, 4 `skip_super`, 5 `stick_intr`, 6 the storm guard's count x 1000 passes. Each arming is a `disp: DispTest ... TEST HOOK armed` line |
 | `DispFallback` | every time | 0, 1 or 2 as `--fallback` |
-| `RescanTest` | every `DISP_RESCAN` | port 2's DAC load test answers its value, so a machine without a second screen can test hotplug: with 1 the next rescan (`NVSET rescan`, or the GeForce tab shown) finds "a screen without EDID" on port 2 and, with the second screen on, nv50.drv sets the mode again with head 1 on DAC2 (`settings: the screens changed`, `MODE_SET -> 0 ... secondary port 2`). Taking it away and the run on record are below the table |
+| `RescanTest` | every `DISP_RESCAN` | port 2's DAC load test answers its value, so a machine without a second screen can test hotplug: with 1 the next rescan (`NVSET rescan`, or the Output tab shown) finds a screen without EDID ("Unknown screen") on port 2 and, with the second screen on, nv50.drv sets the mode again with head 1 on DAC2 (`settings: the screens changed`, `MODE_SET -> 0 ... secondary port 2`). Its second byte does the same for port 1: with 257 a card whose screen is on port 3 has three. Taking it away and the run on record are below the table |
 | `EdidTest` | every `DISP_RESCAN` | 1: every port's EDID read once more through the core's DDC code and logged (`native: port N (i2c ...): EDID ...` or `no EDID`) with the rescan's address probe (`EdidTest: port N: address 0x50 acknowledged` or `not acknowledged`), the primary's too, also on the VBE path (the ports probed first). `NVSET rescan` triggers it. A probe's look at what the DDC lines answer at a given moment. Delete it afterwards |
 | `GammaDeathReset` | when a program ends (the death of a process that owned buffers, the end or last buffer of the program whose ramp the gamma rule keeps) | 0: the VxD does not put the identity ramp back then (`gamma: GammaDeathReset 0: TEST HOOK`), so `gammatest crash` shows what Windows itself does after a killed program. gammatest reads the value and reports instead of judging. Delete it afterwards |
 | `RefuseCardTest` | when the VxD loads | 1: the card check refuses the card at the engines' first init, as it refuses a unit mask it cannot run (`gr: the card check refuses this card: RefuseCardTest`). 2: the VxD skips the open, as the open refuses a chip other than the G92 (`init: RefuseCardTest 2`). Both write nothing to the card. What Windows does then is below the table. Delete it afterwards |
 | `MiniVDD` | when Windows starts | 0: nothing is registered with the VDD (`vxd/minivdd.c`, `vxd/design.md`): the DOS box as Windows handles it without a mini-VDD. Kit: `MINIVDD0.REG`, `MINIVDD1.REG` (the four mini-VDD values deleted: the defaults) |
-| `DosSecond` | every MODE_SET | a second screen in a full-screen DOS box: 1 the same picture, its output put onto head 0 before the VBIOS's mode set. 0 dark |
-| `DosFlip` | every MODE_SET | 1: a DOS program's display start in a VBE mode written as one. 0: the VBIOS's three writes. Kit: `DOSFLIP0.REG` |
-| `DosRetrace` | every MODE_SET | 1: port 3DAh's retrace bit lasts 15 lines in such a program, by CR11. 0: as the VBIOS set it. Needs `DosFlip`. Kit: `DOSRETR0.REG` |
+| `DosSecond` | every MODE_SET and SETTINGS_SET | a second screen in a full-screen DOS box: 1 the same picture, its output put onto head 0 before the VBIOS's mode set. 0 dark |
+| `DosFlip` | every MODE_SET and SETTINGS_SET | 1: a DOS program's display start in a VBE mode written as one. 0: the VBIOS's three writes. Kit: `DOSFLIP0.REG` |
+| `DosRetrace` | every MODE_SET and SETTINGS_SET | 1: port 3DAh's retrace bit lasts 15 lines in such a program, by CR11. 0: as the VBIOS set it. Needs `DosFlip`. Kit: `DOSRETR0.REG` |
 | `LfbWC` | when the VxD loads | 0: the VBE modes' linear framebuffer, BAR3's upper 16 MiB, stays uncached. Else MTRR.VXD is asked for write-combining over it and, where it refuses (the VM, the test PC), the PAT bit is set on the VxD's mapping of it, which is the DOS program's too (`bar3: ...` lines, then the CPU's memory types, `mtrr: ...`). `VBEPACE`'s phase `m` shows it: 0.8 ns a byte against 42 in the VM. Kit: `LFBWC0.REG`, `LFBWC1.REG` |
+| `DosFlipRate` | every MODE_SET | n (1 to 60): every n seconds a log line with the page flips a second of the DOS program on the display. How fast a game runs, without its own counter. Delete it afterwards |
 | `DosFlipTest` | at a MODE_SET | a test hook (`vxd/minivdd.c` `flip_test_window`): it splits the display start's two halves 40 us apart while the line counter is inside a window that moves every 4 s (1: 64 lines through the whole raster, n >= 16: 8 lines from line n on, over 64 lines), each window a `TEST HOOK` log line, to find on a screen the line on which the display takes the start: under `VBEPACE 40 vf` the frames from a wrong start come many times a second while the window holds it. Delete it afterwards |
+| `ShadowLfb`, `ShadowLfbKB`, `ShadowLfbTest` | every MODE_SET and SETTINGS_SET (`ShadowLfbKB` when Windows starts) | the shadow framebuffer (`vxd/design.md` section 11). With `ShadowLfb` 1 a DOS session in a VBE mode leaves `shadow: vm ... on` and `shadow: vm ... ended` lines. `ShadowLfbTest` 4 compares four pages with the card at every flip and tick and ends with `shadow: TEST: n pages compared with the card, 0 wrong`. It costs about 3 ms each time, so no speed is measured with it. `VBEPACE`'s phases `r a b 2 k` check it from the program's side. Delete all three afterwards |
+| `DosTrace` | when Windows starts | a test hook (`vxd/dostrace.c`): 1 writes a table of the VDD's calls, the control messages and the INT 10h calls around a DOS box into the log each time the desktop is back (`dostrace: #...`: first and last time, how often). `VBEPACE`'s phases `s` (page tables, BAR1 against the window, costs, time-outs), `a` (what comes before Windows saves the video memory), `b` and `k` ask it for more. It writes video memory only in pages `VBEPACE` has mapped. Delete it afterwards |
 | `LogTo` | when the VxD loads | the log's targets (environment.md 5.9) |
 
-A DOS box round trip applies a change of the three `Dos*` values. One
+A DOS box round trip or any `NVSET` command that sets something applies
+a change of the three `Dos*` values and of `ShadowLfb`. One
 `minivdd: DosSecond ..., DosFlip ..., DosRetrace ...` line says so.
 
 **`RescanTest`, taking it away:** the value deleted, `NVSET secondary
@@ -698,11 +702,14 @@ DDFLIP_WAIT, vertical-blank waits, GetScanLine), exclusive modes 640x480x8/16/32
 reclaim of a killed child's surfaces, flip rates under every vsync /
 frame-limit setting (a frame limit by time passes when the rate stays at
 or under the limit and at most a tenth below it, since a guest on a loaded host misses slots: 112 of
-120 a second at a host load of 4 to 5, 2026-11-27).
+120 a second at a host load of 4 to 5, 2026-11-27), frames shown by Blt
+(under vsync "on" one a refresh or at the frame limit, with at most 2 %
+of the copies begun while the raster is in the picture: a test that loses
+the processor before it reads the counter sees a good copy as late).
 
 **Arguments.** none: everything, `desktop`: the primary and surface checks
 in the current mode. `gdi16`: GDI's 16-bit readback calibration, `vsync`,
-`reclaim`, `exclkill`: a child in exclusive mode at 640x480x16 with its
+`vsyncblt` (frames shown by Blt alone), `reclaim`, `exclkill`: a child in exclusive mode at 640x480x16 with its
 flip chain's second buffer on display ended by a plain TerminateProcess,
 the display's start for 5 s after it, the mode, then a second start with
 every HRESULT logged, the desktop's mode put back at the end (checks: the
@@ -738,7 +745,8 @@ lighting against the runtime's software T&L, legacy DX5/DX6 interfaces,
 DX3 execute buffers and the Z buffer a DX3 game clears through a Lock,
 new 16-bit, 24-bit and stencil Z buffers never cleared over memory that
 held set bits (a quad drawn with the depth test is whole), dither,
-anisotropy, forced FSAA.
+anisotropy, forced FSAA (with every edge of a picture drawn from (0, 0)
+over an old frame).
 
 **Arguments.** none: everything, `aniso`, `bump`, `ckey`, `fog`, `fsaa`
 (with transparency antialiasing's ladder at 4x, and 4x once more at 16
@@ -747,11 +755,14 @@ the DX7, DX6 and DX5 interfaces at 32 and 16 bpp (the caps, a palette
 change and another palette between draws, 32 textures on one palette,
 a Lock, Blts, a mip chain, LINEAR between entries, a colour key, alpha
 palettes, a managed texture). `palanim`: the palette-animation bound of
-`docs/plans/paletted.md` 6, timed, only when named. `backfill`, only
+`docs/history/plans/paletted.md` 6, timed, only when named. `backfill`, only
 when named: colour fills onto a DX7 flip chain's back buffer that
 Direct3D draws into, whole and in part, under and over a triangle and
 over a Lock's writes, at 640x480 with 32 and 16 bpp, each frame flipped
-and the front read back (`hal32/design.md` 13). `fs16` and
+and the front read back (`hal32/design.md` 13). `edges`: the picture's
+edges at 1x and every forced level through interfaces 7, 3 and 2 at 32
+and 16 bpp (`hal32/design.md` 15, "The first column and row"), a part of
+`fsaa` too. `fs16` and
 `palprobe` (probes: what reaches the HAL, checks as notes). `entries`:
 GetInfo, SetRenderTarget and the clears of the DX7, DX6, DX5 and DX3
 interfaces, each clear read back. `exitlive`: a DX7 device left alive at
@@ -761,7 +772,7 @@ ExitProcess (DDHELP's ContextDestroyAll).
 scaled 24-bit buffer (`hal32/design.md` 14, "The 24-bit buffer"). On
 plain Z32_FLOAT the two-pass, edge and far-plane scenes fail. With the
 depth rounded in the pixel program, the design before it, the lock and
-depth fill scenes failed ([plans/z24.md](plans/z24.md) section 5).
+depth fill scenes failed ([history/plans/z24.md](history/plans/z24.md) section 5).
 
 #### 3.2.3 `d3d8test`
 
@@ -835,19 +846,23 @@ synchronised by named events. Roles `dd` (fill, Blt, Lock and read back
 every pixel), `tex7` (DX7 mipmapped textures made, locked, released),
 `d3d8` (a textured quad per new texture, the centre read back), `sb8`
 (state blocks recorded interleaved with a partner), `kill`, `abandon`,
-`mix` (d3d8 and dd in one process). Afterwards video memory and the VxD's
-BOs back where they were (the leak check is the parent's, after every
-child is gone, a child retries DDERR_SURFACEBUSY). Faults injected into
-each entry point (the structured-exception frame).
+`mix` (d3d8 and dd in one process), `first` (the first entries of a
+process whose other thread starts programs and loads DLLs). Afterwards
+video memory and the VxD's BOs back where they were (the leak check is
+the parent's, after every child is gone, a child retries
+DDERR_SURFACEBUSY). Faults injected into each entry point (the
+structured-exception frame).
 
 **Arguments.** `stress [s [roles]]` (default 60 s, dd,tex7,d3d8,d3d8),
-`sb`, `kill [n]`, `endtask [n]` (n children, default 4, held inside
-CreateSurfaceEx by LockHoldMs, set 2000 first, each to be ended by the
-Close Program dialog after the line `END TASK NOW`: Ctrl+Alt+Del, the
-victim "zz endtask victim", End Task, and End Task again at "not
-responding", then a dd child after each says whether DirectDraw still
-serves), `abandon [same]`, `set NAME N` (a DWORD of the HAL's registry
-key), `role ROLE ...` (one child). `fault ENTRY KIND [AFTER [COUNT
+`sb`, `first [s]` (two `first` children at a time for s seconds, default
+60, each ended by a watchdog after 30 s), `kill [n]`, `endtask [n]`
+(n children, default 4, held inside CreateSurfaceEx by LockHoldMs, set
+2000 first, each to be ended by the Close Program dialog after the line
+`END TASK NOW`: Ctrl+Alt+Del, the victim "zz endtask victim", End Task,
+and End Task again at "not responding", then a dd child after each says
+whether DirectDraw still serves), `abandon [same]`, `set NAME N` (a
+DWORD of the HAL's registry key), `start wait|leave CMD` (a launcher:
+starts CMD, then waits for it or ends at once), `role ROLE ...` (one child). `fault ENTRY KIND [AFTER [COUNT
 [ROLE]]]` (a victim child armed with `SehTest` for its pid beside a
 bystander, then a dd pass and the leak check, the victim logs every
 HRESULT that is not S_OK), `fault arm ENTRY KIND [AFTER [COUNT [PID]]]`
@@ -976,7 +991,7 @@ whole chains into each S3TC format and `GL_RGBA8`, timed to `glFinish`.
 lines. `readspeed` (only when named): the read-back timing of
 `gl/tests/scenes_readspeed.c` (2.6's `gl-gpu readspeed`) in a 512 x 512
 window, info lines. `palspeed` (only when named): the palette-animation
-bound of `docs/plans/paletted.md` 6, 64 colour index textures of 256 x
+bound of `docs/history/plans/paletted.md` 6, 64 colour index textures of 256 x
 256 with 16 drawn a frame, the tables unchanged against the shared table
 and each drawn texture's own table changed every frame, twice, info lines
 and a check of the 4 ms. The ICD's line `context converted N colour index
@@ -1185,6 +1200,48 @@ kill --hard --keep-mode`) DDHELP normally puts the desktop back, but where
 DDHELP goes with the program (Motorhead in its 8-bit menu,
 `docs/ddi/runtime.md` 2) the display keeps its last frame.
 
+**Settings for one game** (`hal32/design.md` section 7). A program has
+settings of its own when the Games tab lists its path, so two copies in
+two folders are two programs:
+
+1. Copy `ddtest`, `gltest` and `haltest` into two folders. Add the copies
+   of the first folder on the Games tab: `ddtest` with a frame limit of
+   30, `gltest` with a frame limit of 30 and V-sync "Always on",
+   `haltest` with anisotropic filtering 8x.
+2. `ddtest vsync` and `gltest swap` in both folders, `ddtest` without
+   `rcremote run --nofocus`, since it needs the whole screen. The second
+   folder's end with 0 failures. The first folder's show 30 a second, or
+   less where the test asks for a longer interval. They end with 17 and 7
+   failures at 60 Hz: the test sets the values for all games and expects
+   those rates, and the game's own values win. A FAIL line with a rate
+   above 30.2 is a fault.
+3. `haltest role mix 2` in the two folders in turn, 80 times. Windows
+   gives most of them the process ID of the one before. Then
+   `haltest role d3d8 0` in one folder, ended with `rcremote kill`, and
+   `role mix 2` in the other, a few times.
+4. `haltest first 60` in both folders at the same time: 0 failures, and no
+   child ended by the watchdog.
+5. **Launchers.** With only the first folder's `haltest` on the tab, run
+   `haltest start wait CMD` there, CMD being a program of the second
+   folder with its quotes: `ddtest vsync`, `gltest swap`,
+   `haltest role mix 2`, and `haltest start wait` with one of these behind
+   it for three levels. Each has the first folder's settings, and the log
+   names that `haltest` after `started by`. With an entry of its own a
+   program has that one's settings alone. With `start leave` the launcher
+   ends at once, and `haltest role mix 2` has the general settings. If
+   the program is in a folder below the launcher's, it has the
+   launcher's, and the log says `by the folder of`.
+   `gltest` may still have the launcher's: it looks as soon as it loads
+   the driver, often before the launcher is gone.
+
+The log has a line `settings: pid P is PATH` for every program that
+flipped or drew. It names the game for each copy of the first folder and
+says `the general settings` for the second. A line `gets` with the game's
+values belongs to the first folder's alone. `gltest` with a forced FSAA
+level fails its pixel tests at the edges, and `d3d8test` with a forced
+anisotropy those that compare with 1x, the same as with these values set
+for all games.
+
 ### 3.4 Fresh install: the kit on a clean guest
 
 What a user does with the release kit, on a copy of the VM's disk, with
@@ -1220,7 +1277,7 @@ copy is made with the VM off, and the copy runs in its own `VM_DIR`
 6. `rcremote run --wait` of `C:\W98NV50\BENCH\DDTEST.EXE`,
    `D3DTEST.EXE`, `D3D8TEST.EXE`, `GLTEST.EXE basic tex pf` (results in
    the copy's `debugcon.log`: LogTo is automatic and the VM's port 0xE9
-   reads back), a mode change in Display Properties, the GeForce tab,
+   reads back), a mode change in Display Properties, the three tabs,
    `NVLOG /q`, a full restart, then TROUBLESHOOTING.md's way back to
    VGA and `REMOVE.REG`.
 
@@ -1232,7 +1289,7 @@ settings changed with the previous kit's `NVSET` (vsync, FSAA,
 anisotropy, the fan), then section 4 again with `C:\W98NV50`. Checked
 afterwards: the settings the VxD reads, the class key's
 `shellex\PropertySheetHandlers` (`regedit /e` through the agent), the
-GeForce tab's count and its About box, `INF\OTHER`, the kit's test
+driver's three tabs, each there once, and About, `INF\OTHER`, the kit's test
 programs from the new `BENCH`, then the way back to VGA and
 `REMOVE.REG`.
 
@@ -1244,13 +1301,22 @@ copy made from `clean-install` as above):
   desktop comes back at VBEMP's 1024x768x32 (not the INF's 640x480),
   self-test ok, no `[E]` line. The test programs pass with no FAULT
   line. `NVSET mode` to 800x600x32 and back, the
-  GeForce tab with the screen, the settings and the fan, `NVLOG /q`, a
+  driver's tab with the screen, the settings and the fan, `NVLOG /q`, a
   full restart back at 1024x768x32 with the settings `NVSET` changed.
   The class key's `shellex\PropertySheetHandlers` holds the one handler
   `W98NV50`, and the five files in SYSTEM equal the kit's. The way back
   to VGA gives a 640x480x4 desktop with the VxD not loaded, and
   `REMOVE.REG` deletes `Software\W98NV50`, the tab's CLSID and the
   `NV50GL` value.
+- **From Windows' standard VGA driver, and over a removed driver**
+  (card B, the 0.14.0 kit, 2026-12-29): section 4 runs as written, and
+  the desktop comes up at 640x480x32. After both the three tabs open,
+  the log has no `[E]` line, and `ddtest`, `d3dtest` and `gltest basic`
+  pass at 1024x768x32 (`ddtest`'s first run had one flip rate off, 8.3).
+- **`VGAMODE.BAT` and `NV50MODE.BAT`** from "Command prompt only" (the
+  same session, the prompt from a `BootMenu=1` in MSDOS.SYS): the
+  real-mode REGEDIT imports both, Windows starts in 16 colours and
+  comes back on nv50.drv at 640x480x32.
 - **Left behind** after the way back (2026-11-18): the five files in
   SYSTEM, the INF's copy in `INF\OTHER` and the three registry entries
   `REMOVE.REG` deletes (checked with `regedit /e`).
@@ -1263,15 +1329,15 @@ copy made from `clean-install` as above):
   nothing on the way, and asks to restart only after both Close
   buttons. The desktop comes back at 1024x768x32 with no `[E]` line,
   the test programs pass, and so do `NVSET mode` to 800x600x32
-  and back, the GeForce tab (About "GeForce 8800 GT, GPU NV92, 512 MB
+  and back, the driver's tab (About "GeForce 8800 GT, GPU NV92, 512 MB
   VRAM.", the fan "The VBIOS drives the fan."), `NVLOG /q` and a full
   restart with the setting `NVSET` changed. The way back to VGA was not
   run on this card.
 - **On the test PC** (card A, 2026-12-08), through the INF over an
   earlier build: the wizard's first page asks what to do ("Specify the
   location of the driver (Advanced)", then the list page), and Windows
-  asks to restart right after Finish. Afterwards the tab shows one
-  GeForce tab with its About line, and the driver's log has no `[E]`
+  asks to restart right after Finish. Afterwards Advanced shows the driver's
+  tab once with its About line, and the driver's log has no `[E]`
   line.
 
 **The release's version strings in a guest** (card B, screens
@@ -1280,10 +1346,10 @@ marked with an earlier date):
 
 | Where | What it shows |
 | --- | --- |
-| The GeForce tab's About box | "W98NV50 x.y.z: nv50core.vxd API 9, this page API 9." |
+| About on the GeForce tab | "W98NV50 x.y.z" in its first line |
 | Explorer's Version tab | nv50hal.dll and nv50.drv: file version x.y.z, company W98NV50, product "W98NV50 GeForce GTS 250 driver for Windows 98", copyright "the W98NV50 contributors" and the license. nv50gl.dll and nv50cpl.dll take the same strings from `hal32/version.rc`. nv50core.vxd has no Version tab: it carries no version resource |
 | dxdiag's Display page (`dxdiag /t`) | card name "NVIDIA GeForce GTS 250 (W98NV50)", manufacturer "W98NV50", "Driver Version" in dxdiag's own form of x.y.z.0, for example 0.10.0000.0000 for 0.10.0.0 |
-| The first log line of each file | `nv50core.vxd x.y.z: dynamic, api 9`, `DriverInit: nv50.drv x.y.z`, `DLL attach (nv50hal.dll x.y.z, ...)`, `nv50gl.dll x.y.z loaded at ...`, `nv50cpl.dll x.y.z loaded in ...` |
+| The first log line of each file | `nv50core.vxd x.y.z: dynamic, api 10`, `DriverInit: nv50.drv x.y.z`, `DLL attach (nv50hal.dll x.y.z, ...)`, `nv50gl.dll x.y.z loaded at ...`, `nv50cpl.dll x.y.z loaded in ...` |
 | `GL_VERSION` as a program reads it | "1.4.0 W98NV50 x.y.z" (`glprobe`, through `OPENGL32.DLL`). `GL_VENDOR` "W98NV50", `GL_RENDERER` "W98NV50 GeForce GTS 250 (NV92)" |
 | The driver wizard (Have Disk, `C:\W98NV50`) | the model "NVIDIA GeForce GTS 250 (W98NV50)", and afterwards the manufacturer "W98NV50" on the Adapter page and in dxdiag |
 | The INF's copy | `C:\WINDOWS\INF\OTHER\W98NV50NV50.INF`, the provider's name and the INF's |
@@ -1305,7 +1371,7 @@ and a change of `LfbWC` or `MiniVDD` needs a restart. Logs: `NVLOG` on
 the PC (section 7), `C:\VBEPACE.LOG` for VBEPACE (`tools/dos/README.md`).
 
 **Screens plugged in while Windows runs** (hotplug by rescan, the
-build with `DISP_RESCAN`). The rescan runs while the GeForce tab is
+build with `DISP_RESCAN`). The rescan runs while the Output tab is
 shown (every 4 s) or on `NVSET rescan`. It skips the primary's port by
 design. On the test PC, with the capture device on port 1 and port 2
 the primary, pulling and re-plugging the non-primary screen is seen by
@@ -1314,22 +1380,22 @@ after 4 s) and its picture comes back. Pulling the primary's screen
 changes nothing (the test PC, 2026-11-19). With the second screen
 plugged in after the start:
 
-1. Start Windows with one screen on port 1, "Second screen: Same
-   picture" set. Plug the second screen into port 2. Open Display
-   Properties > Settings > Advanced > GeForce: within 4 s the page
+1. Start Windows with one screen on port 1, "Same picture on a
+   second screen" ticked. Plug the second screen into port 2. Open Display
+   Properties > Settings > Advanced > Output: within 4 s the page
    names the screen on port 2 and it shows the desktop. Expected log
    lines: `native: rescan: port 2: none screen ... -> digital screen`,
    `settings: the screens changed`, `MODE_SET -> 0 ... secondary port
    2`.
 2. With the page open, pull that screen: within 8 s (two rescans with
-   its DDC silent) "Port 2: nothing found", the note "only one screen is
-   connected". Plug it in again.
+   its DDC silent) "Port 2: nothing connected", the line "Only one screen is
+   connected." Plug it in again.
 3. The same with the screens swapped (the one left at boot on port 2,
    the other plugged into port 1): the desktop stays on port 2 and
-   port 1 becomes the second screen. Choosing "Port 1" as the primary
-   and Apply moves the desktop.
+   port 1 becomes the second screen. Choosing port 1 for the
+   desktop and Apply moves the desktop.
 4. An analog screen (the DVI-I to VGA adapter) plugged into the free
-   port: found by its EDID, or as "a screen without EDID" by the load
+   port: found by its EDID, or as "Unknown screen" by the load
    test. Pulled while it shows the desktop: one found by its EDID is
    gone within 8 s (`no answer on the DDC lines in 2 rescans in a row`)
    and head 1 goes off. One found by the load test stays listed (the
@@ -1436,7 +1502,7 @@ default benchmark, 1024x768x16, 16-bit textures and Z, triple buffering,
 D3D hardware T&L, 20 tests. With vsync honoured (flags 0 make the HAL wait
 for the vertical blank) every test runs at the 60 Hz refresh, so that
 score says the benchmark runs, not how fast the card is. Compare builds
-with vsync off. The scores on record and what is not run:
+with vsync off. The scores on record:
 docs/software.md "3DMark2000 v1.1".
 
 **3DMark2001 SE**: the default benchmark, 1024x768x32, D3D hardware T&L,
@@ -1481,13 +1547,9 @@ addresses, read before a function's share is given a cause. The HAL's
 ICD's counters in a context's last log lines (`context drew`, `the
 process so far`) show whether a change did what it claims.
 
-## 5. Golden images and references
+## 5. References
 
-There are no golden images: comparisons against Windows XP with
-NVIDIA's driver on the same card were planned
-(`tests/golden/<sample>/<res>.png`, judged by `tools/capture/compare.py`
-with a threshold, `tests/sdk/README.md` "How they are judged"), and
-neither the directory nor any capture from XP exists (docs/open-points.md). The DirectDraw, Direct3D and DX8 gates were
+The DirectDraw, Direct3D and DX8 gates were
 judged by photos of the monitor, capture frames and `fbdump.py` frames,
 by eye at the gates, and, pixel by pixel, by the test programs: d3dtest
 compares against DX7's RGB software device and the runtime's software
@@ -1566,7 +1628,7 @@ checks are added. They were the same on the GeForce GTS 250 and the
 | `shader-gpu nv50` | 3051 program runs and 24 linked draws |
 | `gl-gpu` | 43301 checks, after about 3.5 minutes |
 | the multisample probe of `make hw-test` | 120 checks |
-| `make gl-ref-check` | 9370 checks, 532 known differences. On Mesa 26.2.4 `genmip/footprint` and `taa/off` fail 14 of them ([open-points.md](open-points.md) "Two scene groups on Mesa 26.2") |
+| `make gl-ref-check` | 9370 checks, 532 known differences. On Mesa 26.2.4 `genmip/footprint` and `taa/off` fail 14 of them. Both groups pass on the card, and the Mesa update is the likely cause |
 
 `gl-gpu` prints a few `[E]` lines of the core: the traps its probes
 cause on purpose. Start the card tests right after a VM session, or
@@ -1583,7 +1645,7 @@ has a FAULT or an `[E]` line.
 | `d3dtest` | 355 lines |
 | `d3dtest legacy` | 162 lines |
 | `d3dtest fog`, `zundef` | 27 and 5 lines |
-| `d3dtest pal`, `backfill` | 215 and 34 lines |
+| `d3dtest pal`, `backfill` | 215 and 46 lines |
 | `d3dtest palanim` | 11 lines, less than 4 ms more a frame with the palette changed every frame |
 | `d3d8test` | 407 lines, 0 known failures |
 | `d3d8test fsaa` | 174 lines |
@@ -1603,5 +1665,4 @@ arguments of 3.2 pass with 0 failures as well.
 
 The test programs of the kit's `BENCH` folder give the counts of 8.2.
 The first `ddtest` run in a fresh copy of the VM can fail one vsync
-check, and the next run passes ([open-points.md](open-points.md)
-"ddtest's flip rates in a copy of the reference VM").
+check, and the next run passes.

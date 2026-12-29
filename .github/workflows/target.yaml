@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: MIT
+#
+# The target branch of a pull request to main (docs/build.md "Continuous
+# integration"): refused unless it comes from devel or a hotfix/ branch of
+# this repository. A workflow of its own, so that it runs again when the
+# target is changed and never stands in for the build's result.
+name: Target branch
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions: {}
+
+jobs:
+  target:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Only devel and hotfix/ go to main
+        env:
+          BASE: ${{ github.base_ref }}
+          HEAD: ${{ github.head_ref }}
+          FROM: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          [ "$BASE" = main ] || exit 0
+          if [ "$FROM" = "$GITHUB_REPOSITORY" ]; then
+            case $HEAD in devel|hotfix/*) exit 0 ;; esac
+          fi
+          echo "::error::main takes releases only. Please change this pull request's base branch to devel (Edit, beside the title). See CONTRIBUTING.md, How code gets in."
+          exit 1

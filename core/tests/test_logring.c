@@ -49,7 +49,7 @@ static void test_abi(void)
     CHECK_EQ(sizeof(struct nv50_log_write_out), 16);
     CHECK_EQ(sizeof(struct nv50_log_read_in), 8);
     CHECK_EQ(sizeof(struct nv50_log_read_out), 40);
-    CHECK_EQ(NV50CORE_API_VERSION, 9);      /* new calls only: no bump */
+    CHECK_EQ(NV50CORE_API_VERSION, 10);      /* new calls only: no bump */
 }
 
 static void test_stamp(void)

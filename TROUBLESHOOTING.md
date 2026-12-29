@@ -78,7 +78,9 @@ Windows stays in 16 colours with the driver still installed. Then:
    installed, so you can look around, run NVLOG and come back as
    described above.
 3. Without Safe mode: F8 > "Command prompt only", then `cd \W98NV50`
-   and `VGAMODE`. `NV50MODE` is the way back.
+   and `VGAMODE`, and restart with Ctrl+Alt+Del. `NV50MODE` is the way
+   back. If Windows still starts with W98NV50, do the same once more:
+   after a failed start the driver puts its settings back one time.
 4. Then try the VESA fallback: add `NativeDisplay=0` under `[display]`
    in `C:\WINDOWS\SYSTEM.INI` and restart. The driver leaves the
    display modes to the card's BIOS. Remove the line to undo it.
@@ -165,8 +167,8 @@ helped.
 
 ### The second screen shows no DOS picture
 
-Make the other port the primary on the GeForce tab, and please send a
-report with the log.
+Show the desktop on the other socket (the Output tab), and please send
+a report with the log.
 
 ### OpenGL fails after a DOS box on the VESA fallback
 
@@ -191,9 +193,13 @@ If yours is not there, or runs differently, please report it.
   cards").
 - **Transparency antialiasing needs 4x or 8x FSAA** and works on
   alpha-tested cutouts. Cutouts a game blends stay as they are.
-- **Direct3D with software vertex processing and FSAA**: polygons that
-  cover the screen's top row and left column lose some of their
-  samples there. Hardware vertex processing is not affected.
+- **Antialiasing with V-sync off** can show black bands in games that
+  draw on a picture that is still on the screen, such as the Driver
+  demo. Set V-sync to "Always on" for such a game.
+- **Direct3D with software vertex processing and antialiasing chosen in
+  the game**: polygons that cover the screen's top row and left column
+  lose some of their samples there. Hardware vertex processing and the
+  FSAA of the driver's tab are not affected.
 - **No suspend or standby.** After Windows' Standby or the BIOS's
   suspend to RAM the screen most likely stays dark. Monitor power
   saving, the screen switching off after some minutes, is fine.
@@ -201,12 +207,16 @@ If yours is not there, or runs differently, please report it.
   methods.
 - **Programs see at most 256 MB of video memory**, which is what many
   Windows 98 games expect. The driver itself uses all of it.
-- **The driver uses two sockets of a card.** The HDMI socket of the
-  GeForce 9800 GT is its third: the start-up screens show there, and
-  the picture goes when Windows starts. Use the DVI or the VGA socket.
+- **Two screens at a time**, also on a card with three sockets. A third
+  one stays dark, and the Output tab says which.
+- **An HDMI screen can stay dark in a full-screen DOS box** when another
+  screen is connected too. It comes back with the desktop. Beside a DVI
+  screen it helps to make the HDMI screen the primary one, beside a VGA
+  screen it does not.
 - **No TV output**, and no sound over HDMI.
-- **A screen without EDID** (an old analog monitor, some switch boxes)
-  gets at most 1024x768 at 60 Hz. A digital screen's refresh list
+- **A screen without EDID** (an old analog monitor, some switch boxes
+  and adapters) gets at most 1024x768 at 60 Hz. On a DVI socket a
+  digital one is not found when another screen is. A digital screen's refresh list
   shows only "Optimal" and "Adapter default", since it runs at its own
   timing.
 - **The VESA fallback** has no flat-panel scaling choice and no gamma.
@@ -215,10 +225,7 @@ If yours is not there, or runs differently, please report it.
   its top-left part until Windows restarts.
 - **Full-screen DOS boxes belong to the card's BIOS.** On the tested
   digital screens it shows every DOS mode in a 640x480 picture at 60
-  Hz, and an 800x600 game is scaled down into it. Pixels a game writes
-  down a column, like Duke Nukem 3D's walls, cost one trip to the card
-  each, so very busy scenes can drop to 30 frames a second for a
-  moment.
+  Hz, and an 800x600 game is scaled down into it.
 - **The primary screen is the one Windows started on.** A screen you
   plug in later becomes the second screen.
 - **Gamma ramps**: a game's ramp ends with the game. A ramp set by a
@@ -233,7 +240,7 @@ Display Properties > Settings > Advanced... > Adapter > Change... >
 Next > "Display a list of all the drivers in a specific location..." >
 Next > **Show all hardware** > Manufacturers: **(Standard display
 types)** > Models: **Standard PCI Graphics Adapter (VGA)** > Next >
-Finish > Close > Close, and **Yes** to the restart.
+Next > Finish > Close > Close, and **Yes** to the restart.
 
 Windows comes back in 640x480 with 16 colours on its VGA driver, and
 W98NV50 is not loaded any more. This works in Safe mode too. You can

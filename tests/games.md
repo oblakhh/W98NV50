@@ -4,9 +4,7 @@ Here you find how to handle each game, benchmark and demo in a test run:
 where it lives, how to start, steer and quit it, and which files it
 writes. The list of tested titles with their results is
 [GAMES.md](../GAMES.md), what each title does and needs of the driver
-is in [docs/software.md](../docs/software.md). The titles still to
-choose are an open item in [docs/open-points.md](../docs/open-points.md),
-section "Maintainer".
+is in [docs/software.md](../docs/software.md).
 
 In the reference VM the games live on the games disk (E:), CD images go
 in through the QEMU monitor (data tracks only). On the test PC they are

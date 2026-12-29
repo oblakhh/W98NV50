@@ -173,7 +173,7 @@ BOOL shadow_attach(SURFREC *r)
 }
 
 /* GDI's screen under a flip chain (2026-11-18, the UT2003 demo's exit;
- * docs/open-points.md). The chain's buffer at offset 0 is GDI's screen
+ * hal32/design.md 13). The chain's buffer at offset 0 is GDI's screen
  * memory, and GDI may draw into it while the chain lives: the UT2003 demo
  * destroys its window before it releases the device, Windows repaints the
  * desktop into that buffer (then the back buffer), and the runtime's last
@@ -227,6 +227,21 @@ void shadow_upload(SURFREC *r)
     PROF_POP(PC_SHADOW);
 }
 
+/* The first column and row of a forced level, from the samples inside
+ * the picture of an application that draws from (0, 0) (core/msaa.h
+ * nv50_ms_edge_blit). An application that asked for its samples keeps
+ * them all. */
+static void resolve_edges(const SURFREC *r, u64 dst, DWORD dst_pitch)
+{
+    struct nv50_ms_blit b;
+    DWORD i;
+    if (!r->ms_forced) return;
+    for (i = 0; i < NV50_MS_EDGE_BLITS; i++) {
+        nv50_ms_edge_blit(r->width, r->height, r->ms, i, &b);
+        blt_ms(dst, dst_pitch, r->sh_gpu, 0, copy_format(r), &b);
+    }
+}
+
 void shadow_resolve(SURFREC *r)
 {
     DWORD seq;
@@ -241,11 +256,13 @@ void shadow_resolve(SURFREC *r)
         if (nv50_ms_resolve_passes(r->ms) == 2) {       /* 8x: through the 2w x h intermediate */
             nv50_ms_resolve_blit(r->width, r->height, r->ms, 0, NV50_MS_RESOLVE_PHASE16, &b);
             blt_ms(r->sh_tmp_gpu, 0, r->sh_gpu, 0, copy_format(r), &b);
+            resolve_edges(r, r->sh_tmp_gpu, 0);
             nv50_ms_resolve_blit(r->width, r->height, r->ms, 1, NV50_MS_RESOLVE_PHASE16, &b);
             blt_ms(r->gpu, r->pitch, r->sh_tmp_gpu, 0, copy_format(r), &b);
         } else {
             nv50_ms_resolve_blit(r->width, r->height, r->ms, 0, NV50_MS_RESOLVE_PHASE16, &b);
             blt_ms(r->gpu, r->pitch, r->sh_gpu, 0, copy_format(r), &b);
+            resolve_edges(r, r->gpu, r->pitch);
         }
     } else {
         blt_copy(r->gpu, r->pitch, 0, r->sh_gpu, 0, 0, r->width, r->height, copy_format(r));
@@ -552,23 +569,39 @@ u64 shadow_zeta(SURFREC *z, DWORD samples, DWORD w, DWORD h)
  * write: its rows go back to the linear surface at the last Unlock, the
  * linear side newer from then on. The rows of later locks while one is
  * open are copied only where no open lock covers them. FALSE: the plain
- * Lock (no system memory for the copy, a DXT surface). */
+ * Lock (no system memory for the copy, a DXT surface).
+ *
+ * A flip chain's back buffer with a 1x shadow (shadow_lock_direct) goes
+ * past the memory: the rows come from the shadow and go back into it, and
+ * the memory gets the frame whole at the Flip's resolve, as with
+ * shadow_fill. With vsync off that memory may still be on screen, and the
+ * Driver demo's intro, a fill and a Lock a frame, showed the fill as black
+ * bands between the Lock's resolve and the Unlock. */
+BOOL shadow_lock_direct(const SURFREC *r, DWORD caps)
+{
+    return r->sh_handle && !r->zeta && !r->fourcc && r->ms == 1 && r->window && (r->bpp == 16 || r->bpp == 32) &&
+           (caps & DDSCAPS_BACKBUFFER);
+}
+
 static DWORD st_rows_copy(SURFREC *r, DWORD y0, DWORD y1, BOOL in)
 {
-    DWORD seq = 0;
+    u64 side = r->st_direct ? r->sh_gpu : r->gpu;
+    DWORD seq = 0, pitch = r->st_direct ? 0 : r->pitch;         /* pitch 0: block-linear, tile mode 0 */
     if (y0 >= y1) return 0;
     PROF_BYTES(PB_GPUCOPY, (y1 - y0) * r->width * (r->bpp / 8));
-    if (in) blt_m2mf_rows(r->st_gpu, r->pitch, 0, r->gpu, r->pitch, 0, r->width, r->height, y0, y1 - y0, r->bpp / 8);
-    else blt_m2mf_rows(r->gpu, r->pitch, 0, r->st_gpu, r->pitch, 0, r->width, r->height, y0, y1 - y0, r->bpp / 8);
+    if (in) blt_m2mf_rows(r->st_gpu, r->pitch, 0, side, pitch, 0, r->width, r->height, y0, y1 - y0, r->bpp / 8);
+    else blt_m2mf_rows(side, pitch, 0, r->st_gpu, r->pitch, 0, r->width, r->height, y0, y1 - y0, r->bpp / 8);
     if ((seq = chan_submit()) != 0) r->last_seq = seq;
     return seq;
 }
 
 BOOL shadow_lock(SURFREC *r, LPDDHAL_LOCKDATA d)
 {
-    static DWORD n_log;
+    static DWORD n_log, n_direct;
     DWORD y0 = 0, y1 = r->height, x0 = 0, bpp = r->bpp / 8, seq = 0;
-    if (!r->sh_handle || r->zeta || r->fourcc || (bpp != 2 && bpp != 4) || (d->dwFlags & DDLOCK_WRITEONLY)) return FALSE;
+    BOOL direct = r->st_locks ? r->st_direct : shadow_lock_direct(r, d->lpDDSurface->ddsCaps.dwCaps);
+    if (!r->sh_handle || r->zeta || r->fourcc || (bpp != 2 && bpp != 4)) return FALSE;
+    if ((d->dwFlags & DDLOCK_WRITEONLY) && !direct) return FALSE;
     if (d->bHasRect) {
         if (d->rArea.top < 0 || d->rArea.left < 0 || d->rArea.bottom > (LONG)r->height || d->rArea.top >= d->rArea.bottom ||
             d->rArea.right > (LONG)r->width || d->rArea.left >= d->rArea.right)
@@ -602,9 +635,18 @@ BOOL shadow_lock(SURFREC *r, LPDDHAL_LOCKDATA d)
                     r->width, r->height, d->dwFlags, GetCurrentProcessId(), (DWORD)(out.size >> 10));
     }
     PROF_PUSH(PC_SHADOW);
-    shadow_resolve(r);                  /* what was drawn, into the linear surface */
-    chan_wait(r->last_seq, PW_LOCK);    /* the resolve has landed before M2MF reads it */
-    if (r->window) wait_gdi();          /* GDI's drawing on the flip chain's memory too */
+    if (direct) {
+        if (!r->st_locks && n_direct++ < 2)
+            hal_log("Lock of the %lux%lu back buffer at %08lx (flags %08lx): from and into its shadow", r->width, r->height,
+                    r->cpu, d->dwFlags);
+        if (!r->st_locks) shadow_upload(r);     /* the memory's picture, if it is the newer one */
+        r->st_direct = TRUE;
+    } else {
+        r->st_direct = FALSE;
+        shadow_resolve(r);              /* what was drawn, into the linear surface */
+        chan_wait(r->last_seq, PW_LOCK);        /* the resolve has landed before M2MF reads it */
+        if (r->window) wait_gdi();      /* GDI's drawing on the flip chain's memory too */
+    }
     if (!r->st_locks) seq = st_rows_copy(r, y0, y1, TRUE);
     else {                              /* only rows the open locks do not hold (they may have written) */
         if (y0 < r->st_y0) seq = st_rows_copy(r, y0, y1 < r->st_y0 ? y1 : r->st_y0, TRUE);
@@ -629,7 +671,8 @@ BOOL shadow_unlock(SURFREC *r)
         st_rows_copy(r, r->st_y0, r->st_y1, FALSE);
         r->st_write = FALSE;
         r->cpu_written = TRUE;
-        r->sh_lin_newer = TRUE;
+        if (r->st_direct) r->sh_gpu_newer = TRUE;       /* they are in it: the Flip's resolve shows them */
+        else r->sh_lin_newer = TRUE;
     }
     return TRUE;
 }

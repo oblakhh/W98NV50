@@ -86,7 +86,7 @@ static const struct texmap_fmt texmap_fmts[] = {
     { 8, 0, 0, TM_FOURCC('D', 'X', 'T', '3'), G3D_TF_DXT3, "DXT3", TM_CONV_NONE },
     { 8, 0, 0, TM_FOURCC('D', 'X', 'T', '4'), G3D_TF_DXT5, "DXT4", TM_CONV_NONE },
     { 8, 0, 0, TM_FOURCC('D', 'X', 'T', '5'), G3D_TF_DXT5, "DXT5", TM_CONV_NONE },
-    /* P8 (docs/plans/paletted.md): the card samples no indexed format, so
+    /* P8 (docs/history/plans/paletted.md): the card samples no indexed format, so
      * the copy holds the palette's entries, converted by the CPU when a
      * level or its palette changed (upload_conv, pushbuf/g3d_pal.h); the
      * surface keeps its indices for Lock, Blt and TEXBLT. The last row */

@@ -68,7 +68,7 @@ repository, gitignored).
 | --- | --- | --- |
 | `capd.py`, `capd-install.sh` | the one reader of the capture device, a systemd user service from login (`w98nv50-capd`): keeps the stream open all the time (the card's machine sees the device's EDID only then), writes `latest.jpg`, fans the frames out to any number of clients on `stream.sock`, reads again after a re-plug, restarts a reader whose frames come at the wrong size | capture device |
 | `capview.sh [--no-window] [--swap]` | a live window on the capture device: a client of capd (open and close it at will). Without capd it reads the device itself | capture device |
-| `capshot.py out.png [--skip N] [--raw]` | one frame (capd's `latest.jpg` when fresh, else the device), colour planes put back, no-signal frames skipped (exit 3) | capture device |
+| `capshot.py out.png [--skip N] [--frame auto\|ycbcr\|gbr] [--raw]` | one frame (capd's `latest.jpg` when fresh, else the device), colour planes put back where the frame needs it (`--frame` says so instead of the guess), no-signal frames skipped (exit 3) | capture device |
 | `camshot.sh OUT.jpg [skip]` | one frame from a webcam aimed at a monitor (`CAM=/dev/videoN`): fixed exposure, continuous autofocus, 60 frames skipped | webcam |
 
 Leave the capture device to capd while it runs: the device takes one

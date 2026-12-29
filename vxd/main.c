@@ -50,7 +50,7 @@ void __cdecl nv50vxd_fan_tick(void);
  * off, a long ring-0 call, an SMI). The longest lateness of each minute
  * is logged when it reaches FAN_LATE_LOG_US: the log of a session then
  * says whether timed work was held up (a DOS game's timer, sound), and
- * how long the fan can go unwatched (docs/open-points.md). The tick sees
+ * how long the fan can go unwatched. The tick sees
  * only the stretches it falls into: a 100 ms one about one time in five. */
 #define FAN_LATE_LOG_US 5000u
 static u64 fan_last_us;
@@ -270,6 +270,7 @@ static void vxd_system_exit(u32 msg)
 {
     if (vxd.exited) return;
     vxd.exited = NV_TRUE;
+    vxd_shadow_stop();
     vxd_disp_tick_stop();
     if (!vxd.open) return;
     os_info("control: message %02x, Windows is going down: the card is left for the next owner", msg);
@@ -283,6 +284,7 @@ u32 __cdecl nv50vxd_control(u32 msg, u32 vm, u32 ecx, u32 edx, u32 esi, u32 edi)
         seen_msgs[msg >> 5] |= 1u << (msg & 31);
         os_info("control: first message %02x (vm %08x edx %08x esi %08x)", msg, vm, edx, esi);
     }
+    if (vxd_dostrace_on) vxd_dostrace_control(msg, vm, edx, esi);
     switch (msg) {
     case DEVICE_INIT:
     case SYS_DYNAMIC_DEVICE_INIT:

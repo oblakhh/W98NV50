@@ -37,32 +37,32 @@ American McGee's Alice demo  | 2000 | OpenGL 1.1          | 0.12.0 | works
 Deus Ex                      | 2000 | DirectX 7, OpenGL   | 0.13.0 | works
 Dink Smallwood               | 1998 | DirectDraw          | 0.10.0 | works
 Drakan demo                  | 1999 | Direct3D            | 0.13.0 | works
-Driver demo                  | 1999 | DirectX 6           | 0.13.0 | works
+Driver demo                  | 1999 | DirectX 6           | 0.14.0 | works
 FIFA 2000                    | 1999 | DirectX 6           | 0.13.0 | works
 Final Fantasy VIII demo      | 1999 | DirectX 6           | 0.13.0 | works
 FlightGear 0.9.8a            | 2005 | OpenGL 1.1          | 0.10.0 | works
 GLQuake                      | 1997 | OpenGL 1.1          | 0.13.0 | works
 Grand Theft Auto III         | 2002 | DirectX 8           | 0.13.0 | works
 Gunman Chronicles            | 2000 | DirectX 6, OpenGL   | 0.13.0 | works
-Half-Life: Uplink            | 1999 | DirectX 6, OpenGL   | 0.13.0 | works
+Half-Life: Uplink            | 1999 | DirectX 6, OpenGL   | 0.14.0 | works
 IL-2 Sturmovik demo          | 2001 | OpenGL 1.1          | 0.10.0 | works
-Incoming demo                | 1998 | DirectX 5           | 0.13.0 | works
+Incoming demo                | 1998 | DirectX 5           | 0.14.0 | works
 Jedi Knight II demo          | 2002 | OpenGL 1.1          | 0.10.0 | works
 Marble Blast demo            | 2003 | OpenGL 1.1          | 0.10.0 | works
-Max Payne                    | 2001 | DirectX 8           | 0.11.0 | works
+Max Payne                    | 2001 | DirectX 8           | 0.14.0 | works
 MDK                          | 1997 | DirectDraw          | 0.12.0 | works
 Max Payne 2                  | 2003 | DirectX 8           | 0.13.0 | works
 Medal of Honor demo          | 2002 | OpenGL 1.1          | 0.10.0 | works
-Motorhead                    | 1998 | DirectX 5           | 0.13.0 | works
+Motorhead                    | 1998 | DirectX 5           | 0.14.0 | works
 Quake 2                      | 1997 | OpenGL 1.1          | 0.13.0 | works
-Quake III Arena              | 1999 | OpenGL 1.1          | 0.13.0 | works
+Quake III Arena              | 1999 | OpenGL 1.1          | 0.14.0 | works
 Return to Castle Wolfenstein | 2001 | OpenGL 1.1          | 0.13.0 | works
 Road Rash                    | 1996 | DirectDraw          | 0.13.0 | works
-Sega Bass Fishing            | 1999 | DirectX 7           | 0.10.0 | works
-Serious Sam TFE demo         | 2001 | OpenGL 1.1          | 0.13.0 | works
+Sega Bass Fishing            | 1999 | DirectX 7           | 0.14.0 | works
+Serious Sam TFE demo         | 2001 | OpenGL 1.1          | 0.14.0 | works
 Serious Sam TSE demo         | 2002 | OpenGL 1.1          | 0.10.0 | works
-Shadows of the Empire        | 1997 | Direct3D 3          | 0.13.0 | works
-Shadows of the Empire demo   | 1997 | Direct3D 3          | 0.11.0 | works
+Shadows of the Empire        | 1997 | Direct3D 3          | 0.14.0 | works
+Shadows of the Empire demo   | 1997 | Direct3D 3          | 0.14.0 | works
 Soldier of Fortune II demo   | 2002 | OpenGL 1.1          | 0.10.0 | works
 Star Trek Elite Force demo   | 2000 | OpenGL 1.1          | 0.12.0 | works
 The Neverhood                | 1996 | DirectDraw          | 0.10.0 | works
@@ -73,8 +73,8 @@ Tomb Raider III demo         | 1998 | Direct3D            | 0.13.0 | works
 Tribes 2                     | 2001 | OpenGL 1.1          | 0.10.0 | works
 Unreal Special Edition demo  | 1998 | Glide by a wrapper  | 0.13.0 | works
 Unreal Tournament            | 1999 | DirectX 7, OpenGL   | 0.13.0 | works
-Unreal Tournament 2003 demo  | 2002 | DirectX 8.1, OpenGL | 0.13.0 | works
-Unreal Tournament 2004 demo  | 2004 | OpenGL              | 0.13.0 | works
+Unreal Tournament 2003 demo  | 2002 | DirectX 8.1, OpenGL | 0.14.0 | works
+Unreal Tournament 2004 demo  | 2004 | DirectX 8.1, OpenGL | 0.14.0 | works
 
 ### Benchmarks and demos
 
@@ -90,14 +90,19 @@ OpenGL 1.4 tech demos             | ?    | OpenGL 1.4  | 0.10.0 | works
 
 ### DOS games
 
-Game           | Year | 3D stack | Tested | Result
--------------- | ---- | -------- | ------ | ------
-Comanche 3     | 1997 | DOS VESA | 0.13.0 | works
-Doom           | 1993 | DOS VGA  | 0.13.0 | works
-Doom II        | 1994 | DOS VGA  | 0.13.0 | works
-Duke Nukem 3D  | 1996 | DOS VESA | 0.11.0 | works
-Hexen          | 1995 | DOS VGA  | 0.13.0 | works
-Wolfenstein 3D | 1992 | DOS VGA  | 0.10.0 | works
+Game                       | Year | 3D stack | Tested | Result
+-------------------------- | ---- | -------- | ------ | ------
+Blood (shareware)          | 1997 | DOS VESA | 0.14.0 | works
+Comanche 3                 | 1997 | DOS VESA | 0.14.0 | works
+Doom                       | 1993 | DOS VGA  | 0.13.0 | works
+Doom II                    | 1994 | DOS VGA  | 0.13.0 | works
+Duke Nukem 3D              | 1996 | DOS VESA | 0.14.0 | works, see below
+Epic Pinball               | 1993 | DOS VGA  | 0.14.0 | works
+F-22 Lightning II          | 1996 | DOS VESA | 0.14.0 | works
+Hexen                      | 1995 | DOS VGA  | 0.13.0 | works
+Jazz Jackrabbit            | 1994 | DOS VGA  | 0.14.0 | works
+Shadow Warrior (shareware) | 1997 | DOS VESA | 0.14.0 | works
+Wolfenstein 3D             | 1992 | DOS VGA  | 0.10.0 | works
 
 ## Notes
 
@@ -107,8 +112,12 @@ Wolfenstein 3D | 1992 | DOS VGA  | 0.10.0 | works
 - **DirectX 8.1 SDK samples**: VolumeTexture and RTPatch need features
   the driver does not offer and switch to Microsoft's reference
   renderer.
-- **Driver demo**: black bands run over its intro. Set V-sync in the
-  GeForce tab to "Always on".
+- **Driver demo**: with antialiasing on and V-sync off, black bands
+  show. Give the game its own settings on the Games tab, with V-sync
+  "Always on".
+- **Duke Nukem 3D**: do not leave a running game with the Windows key.
+  It can freeze after the return. Then press the Windows key again and
+  close the DOS box.
 - **Duke Nukem 3D**, and other DOS games with DOS/4GW: on a PC with a
   lot of memory they stop with "DOS/16M error: [6] not enough memory to
   load program". Right-click the game's program or shortcut, Properties,
@@ -124,8 +133,7 @@ Wolfenstein 3D | 1992 | DOS VGA  | 0.10.0 | works
   this comes from the game.
 - **Incoming demo** runs too fast on a modern PC until you turn on
   "Frame scaling" in its options.
-- **Motorhead**: the leftmost column of the picture flickers in changing
-  colours, one pixel wide. Quit through the game's menus. If you end it
+- **Motorhead**: quit through the game's menus. If you end it
   from its main menu with End Task or a task killer, Windows stays at
   the game's 256-colour mode with its last picture, because Windows'
   DirectDraw helper ends with it. Windows still runs underneath: restart
@@ -153,13 +161,13 @@ Wolfenstein 3D | 1992 | DOS VGA  | 0.10.0 | works
   its picture half a pixel off and never covers them. The line is the
   game's own.
 - **Soldier of Fortune II demo** draws antialiased by itself with
-  `r_ext_multisample 4` in its console, without the GeForce tab.
+  `r_ext_multisample 4` in its console, without the Games tab.
 - **Unreal Special Edition demo**: it has no Direct3D or OpenGL and
   looks best through a Glide wrapper, dgVoodoo 1.50 Beta2
   (https://github.com/dege-diosg/dgVoodoo). Copy its GLIDE2X.DLL into
   the game's System folder and set
   GameRenderDevice=GlideDrv.GlideRenderDevice in Unreal.ini there. Leave
-  antialiasing in the GeForce tab at "application controlled". An
+  antialiasing in the Games tab at "Application-controlled". An
   "illegal operation" message comes after the game has closed.
 - **Unreal Tournament** with OpenGL takes the desktop's colour depth. To
   play it at 16 bits, set the desktop to 16 bits first, for example

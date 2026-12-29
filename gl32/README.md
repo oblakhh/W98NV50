@@ -30,7 +30,7 @@ renderer, as on any Windows 98 system.
 | --- | --- |
 | `icd.c` | the eighteen `Drv*` exports, the pixel formats (`gl/caps.c`'s rows through `gl/pf.c`), windows and their drawables, the swap (the rule, the blank, the visible region, `SCREEN_GET`, the copy), the front present, the registry switches, the export log and fault frame |
 | `wgl.c` | the five WGL functions `DrvGetProcAddress` hands out (`wglGetExtensionsStringARB`/`EXT`, `wglGetPixelFormatAttribivARB`/`fvARB`, `wglChoosePixelFormatARB`): `__stdcall`, inside the exports' frame, with no context needed, errors by `SetLastError` |
-| `vxd.c` | `gl_os` over nv50core.vxd: the handle, `CHAN_CREATE` + `CHAN_OWN`, `BO_ALLOC` + `BO_OWN`, fences on the control page then `FENCE_WAIT`, `SCREEN_GET`, `SCANOUT_STATUS`, `SETTINGS_GET` (at most every 250 ms), the log, time |
+| `vxd.c` | `gl_os` over nv50core.vxd: the handle, `CHAN_CREATE` + `CHAN_OWN`, `BO_ALLOC` + `BO_OWN`, fences on the control page then `FENCE_WAIT`, `SCREEN_GET`, `SCANOUT_STATUS`, `SETTINGS_GET` (at most every 250 ms) with the game's own values over it, the log, time |
 | `gl32.h` | the ICD interface's types and the functions between `icd.c` and `vxd.c` |
 | `nv50gl.def` | the exports by name, as `OPENGL32.DLL` asks for them |
 | `nv50gl.rc` | the version resource (`hal32/version.rc`) |
@@ -48,7 +48,8 @@ image base 0x6A000000, our `DllMain` as the entry, no C runtime
 from KERNEL32 (with ordinal 96, `_ConfirmWin16Lock`), USER32, GDI32 and
 ADVAPI32 only, audited against Windows 98 SE's export lists by
 `tools/gen/check_imports.py`. It links gl/, `shader/` (without the IR
-printer), `pushbuf/`, `core/msaa.c` and `core/settings.c`.
+printer), `pushbuf/`, `core/msaa.c`, `core/settings.c` and
+`core/profile.c`.
 
 ## Use
 

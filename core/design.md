@@ -120,7 +120,7 @@ unmaps them. BAR1 and BAR3 run through their own GPU page tables once
   and nv50.drv's SaveScreenBitmap copies. On the VBE path nv50.drv hands
   the HAL only the window's first 16 MiB for chains (`drv16/dd.c
   dd_fb_changed`: a flip there moves the VGA CRTC start, untested past
-  16 MiB, `docs/open-points.md` "DirectDraw and Direct3D").
+  16 MiB).
 - **The VRAM heap** (`core/vram.c`) is a first-fit allocator with
   free-list coalescing and 4 KiB granularity (`vram_alloc` from the head,
   `vram_alloc_tail` from the tail). It is **untyped** by design: all

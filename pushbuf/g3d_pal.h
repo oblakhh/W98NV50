@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * g3d_pal.h - 8-bit paletted textures (docs/plans/paletted.md 3.1): the
+ * g3d_pal.h - 8-bit paletted textures (docs/history/plans/paletted.md 3.1): the
  * card samples no indexed format, so a client keeps a texture's indices
  * and gives the card a copy whose texels are the palette's entries. This
  * is the conversion both drivers share: a table of 256 words in the

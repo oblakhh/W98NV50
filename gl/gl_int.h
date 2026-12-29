@@ -494,7 +494,7 @@ struct gl_tex_image {
 
 /* A colour table of GL_EXT_paletted_texture (pal.c): a texture's, a
  * proxy's or the context's shared one (GL_EXT_shared_texture_palette).
- * Initially one RGBA entry (1, 1, 1, 1) (docs/plans/paletted.md G6) */
+ * Initially one RGBA entry (1, 1, 1, 1) (docs/history/plans/paletted.md G6) */
 #define GL_PAL_MAX 256              /* the widest table kept (G2) */
 struct gl_pal {
     GLint internal;                 /* GL_COLOR_TABLE_FORMAT_EXT as asked */
@@ -1214,7 +1214,7 @@ static __inline int gl_has_sgix_shadow(void)    /* GL_TEXTURE_COMPARE_SGIX, _OPE
 {
     return gl_caps_has_ext("GL_SGIX_shadow");
 }
-/* 8-bit paletted textures (docs/plans/paletted.md 3.3; pal.c): the colour
+/* 8-bit paletted textures (docs/history/plans/paletted.md 3.3; pal.c): the colour
  * index formats, the tables and their entries by GL_EXT_paletted_texture's
  * row, the shared table and its enable by GL_EXT_shared_texture_palette's
  * (which needs the first). Both rows are in force only while the registry
@@ -1669,7 +1669,7 @@ void gl_tex_combine_stage(GLenum mode, const struct gl_combine *cb, u32 unit, st
 /* ------------------------------------------------------------ pal.c */
 
 /* GL_EXT_paletted_texture and GL_EXT_shared_texture_palette
- * (docs/plans/paletted.md 3.3): the tables, the index images' conversion */
+ * (docs/history/plans/paletted.md 3.3): the tables, the index images' conversion */
 extern const struct gl_pal gl_pal_init;     /* every table's initial one: one RGBA entry (1, 1, 1, 1) */
 /* the table t's index levels read: the shared one while its enable is on, else t's own */
 const struct gl_pal *gl_pal_of(const struct gl_context *c, const struct gl_texobj *t);

@@ -236,17 +236,26 @@ for a view-only UPDATE; the core refuses any `mode_set_in.flags`.
 
 - **Probe** (the first MODE_LIST or DISP_PORTS): the ROM from PROM into a
   64 KiB `os_malloc` buffer, the DCB's entries grouped by connector into
-  port 1 (connector 0) and port 2 (connector 1), each with an ANALOG (DAC)
-  and a TMDS (SOR) entry sharing the connector's DDC lines; one EDID read
+  ports 1 to 3 (connectors 0 to 2, `NV50_NATIVE_PORTS`), each with an
+  ANALOG (DAC) or a TMDS (SOR) entry or both, sharing the connector's DDC
+  lines. A port without an entry is not there: the 8800 GT's connector 2
+  is a TV output, which is neither. `nv50_native_sockets` names the ports'
+  sockets, and `takeover_port` reads which port the VBIOS drives (the
+  armed DAC and SOR control mirrors against the DCB's OR and link, as
+  `route_from_hw` does at the init) for the blind rule. One EDID read
   per port (3 tries); nouveau's DAC load detect (the BIT A test value) on
   the port's DAC when no head drives it. A port's screen is digital or
   analog by the EDID's input byte, analog by the load detect without an
-  EDID, else none. Only reads, the I2C bit-bang and the ~10 ms load test:
+  EDID, digital by the HDMI socket's hotplug pin (section 14), else none.
+  Only reads, the I2C bit-bang and the ~10 ms load test:
   the VBIOS's picture stays. A failure is kept (state FAILED) and
   `NV50_COREF_NATIVE_DISP` stays clear, so nv50.drv keeps the VBE path.
 - **Policy functions** (pure, unit-tested): `nv50_native_primary` (the
-  only screen, or the port `mode_set_in.primary` names; none found: port 1
-  "blind", both its signals at the no-EDID cap of 1024x768 at 60 Hz),
+  only screen, or with more the port `mode_set_in.primary` names when it
+  has one, else the lowest with one), `nv50_native_second` (the lowest
+  other port with a screen, a third stays dark). None found: `blind_port`,
+  the VBIOS's port at the probe or the board's first, with all its
+  signals at the no-EDID cap of 1024x768 at 60 Hz.
   `nv50_native_port_timing`, `_port_rates`, `_pick_hz`. A digital screen
   runs at its preferred timing on one TMDS link (the largest listed
   descriptor that fits one link otherwise) with the desktop scaled in by
@@ -462,7 +471,7 @@ nouveau's. On the way back nothing is special: nv50.drv's
 
 ## 14. Rescan and hotplug
 
-DISP_RESCAN (`nv50_native_rescan`; the GeForce tab when it is shown and
+DISP_RESCAN (`nv50_native_rescan`; the Output tab when it is shown and
 every 4 s while it is, nv50.drv on the settings escape) looks again at
 every port but the primary's, while the path is available or up: the
 EDID read and, on an idle DAC, the load test. It touches no head; the
@@ -491,9 +500,25 @@ drives the DAC of a port `pulled` marks, the driven DAC does not make
 mode set). `pulled` clears when an EDID reads or the DAC is idle again
 (the load test decides then). A screen found by the load test alone has
 no EDID to lose: on a driven DAC it stays listed (the accepted limit).
-The connector's hotplug pin cannot tell either: on a DVI-I connector it
-follows the DVI-I-to-VGA adapter, not the screen behind it
-(`docs/hw/display.md` "Outputs and connectors").
+A DVI-I connector's hotplug pin cannot tell either: it follows the
+DVI-I-to-VGA adapter, not the screen behind it (`docs/hw/display.md`
+"Outputs and connectors").
+
+**The HDMI socket's hotplug pin** (`hpd_plugged`) does tell, since only a
+digital screen fits there. The port named the HDMI socket takes the pin
+from the connector table's HDMI entry (`hdmi_hpd`):
+
+- Plugged and no EDID: a digital screen without EDID. It gets the desktop
+  mode's own timing within the no-EDID cap of 1024x768 at 60 Hz. As the
+  primary it keeps that until the next start, since the rescan does not
+  look at the primary's port.
+- A screen found with an EDID stays listed while the pin says plugged,
+  also when its DDC lines go silent.
+
+The VBIOS drives the VGA socket's DAC when it finds no screen at all, and
+a driven DAC counts as an analog screen (`assumed`). With that and an
+HDMI screen without EDID both are guesses, so both get the picture, also
+with the second screen switched off (`both_guessed`).
 
 **Against nouveau** (`nouveau_connector.c` `nouveau_connector_detect`,
 `nouveau_connector_ddc_detect`, rule 5). nouveau asks the address probe
@@ -669,7 +694,8 @@ trips), `stuck_passes` (the guard's count), `fail_set` (a set fails
 before it pushes), `early_take` (the init takes the first idle read, as
 nouveau), `no_curs` (no cursor channel), and for the unit tests
 `fake_update_done` and `lose_updates`. `nv50_native_hooks.load` makes a
-port's load test answer a given value (the VxD's `RescanTest`);
+port's load test answer a given value (the VxD's `RescanTest`, ports 1
+and 2);
 `nv50_native_hooks.edid` and `ddc_ack` give the unit tests a port's EDID
 and an address probe that answers without one (section 14).
 

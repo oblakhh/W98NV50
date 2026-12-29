@@ -162,7 +162,7 @@ When nv50core.vxd's display engine has modes to offer
   then: the native set with the core's ladder and its safe set, the VBE
   set, the native set once more.
 - **The settings** (the display policy, `docs/display-policy.md`): the
-  primary port, the second screen and each port's scaling come from the
+  primary port (1 to 3), the second screen and each port's scaling come from the
   VxD (SETTINGS_GET, `init.c` `settings_get`, at DriverInit and before
   every native set); the VxD keeps them in the registry and the tab and
   nvset change them.

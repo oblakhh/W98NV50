@@ -19,9 +19,9 @@ to a user is in `INSTALL.md` section 9. The switches behind the `.reg` files are
 | `logcom1.reg`, `logauto.reg` | `LogTo` 7 (the whole log on COM1 as well) or 0 (automatic) |
 | `minivdd0.reg`, `minivdd1.reg`, `dosflip0.reg`, `dosretr0.reg` | `MiniVDD` 0, the mini-VDD's four switches deleted (the defaults), `DosFlip` 0, `DosRetrace` 0 |
 | `lfbwc0.reg`, `lfbwc1.reg` | `LfbWC` 0, the value deleted (the default) |
-| `remove.reg` | deletes what the INF wrote outside the adapter's key and Windows keeps (the `OpenGLDrivers` value, the tab's CLSID) and the driver's settings key. Windows 98's REGEDIT takes its `;` comment lines and the `"NV50GL"=-` value deletion (checked 2026-11-18) |
+| `remove.reg` | deletes what the INF wrote outside the adapter's key and Windows keeps (the `OpenGLDrivers` value, the tabs' CLSID) and the driver's settings key. Windows 98's REGEDIT takes its `;` comment lines and the `"NV50GL"=-` value deletion (checked 2026-11-18) |
 
-The INF is `drv16/nv50.inf`. It registers the tab and the OpenGL driver.
+The INF is `drv16/nv50.inf`. It registers the tabs and the OpenGL driver.
 On a system installed before the INF did, `regedit /s nv50cpl.reg`
 (`tab32/README.md`) and `regedit /s nv50gl.reg` (`gl32/README.md`) do it
 by hand. `tools/vm/package.sh` (`make win98`) fills `out/` (gitignored)

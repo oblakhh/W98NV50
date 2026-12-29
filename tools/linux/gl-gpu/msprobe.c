@@ -1028,7 +1028,7 @@ static void taa_565(void)
  * coverage of the alpha the pixel program sharpens by its derivatives).
  * Each mode on a drawable of its own and for about half a second of GPU
  * time: two runs of about 2 s each on one drawable fault its render
- * target in the second (docs/open-points.md, "OpenGL") */
+ * target in the second (docs/hw/3d.md "Not understood") */
 static u32 taa_on(void *ctx)
 {
     (void)ctx;

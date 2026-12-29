@@ -15,7 +15,7 @@ text.
 | [README.md](../README.md) | what the driver is, what it needs, the supported cards, the short install |
 | [INSTALL.md](../INSTALL.md) | the install step by step, the BIOS settings, updating |
 | [GAMES.md](../GAMES.md) | the tested games with their results, and how to report a game |
-| [SETTINGS.md](../SETTINGS.md) | every setting: the GeForce tab, `NVSET`, the switch files |
+| [SETTINGS.md](../SETTINGS.md) | every setting: the driver's tabs, `NVSET`, the switch files |
 | [TROUBLESHOOTING.md](../TROUBLESHOOTING.md) | the log, what to try when something fails, the known limits, removing the driver |
 | [RELEASE-NOTES.md](../RELEASE-NOTES.md) | what each release brought |
 
@@ -29,7 +29,7 @@ text.
 | [environment.md](environment.md) | setting up the Linux host, the Windows 98 VM and a test PC |
 | [testing.md](testing.md) | the tests on Linux, on the card and in Windows 98, and their results |
 | [tools.md](tools.md) | the tools and scripts by purpose. The inventory is `tools/README.md` |
-| [roadmap.md](roadmap.md), [open-points.md](open-points.md) | what comes next, and everything known to be open |
+| [roadmap.md](roadmap.md), [open-points.md](open-points.md) | what comes next, and what is known to be wrong or untested |
 
 With no card you can still build and run most tests: `make && make
 test`. With the card in a Linux PC, follow `environment.md`.
@@ -48,8 +48,6 @@ test`. With the card in a Linux PC, follow `environment.md`.
 | [plans/](plans/) | plans for larger work: the ones not done yet, and a finished one until it moves to the archive |
 | [plans/tesla.md](plans/tesla.md) | more Tesla cards without having them: the card-information package, the effort per chip |
 | [plans/container-build.md](plans/container-build.md) | test what we ship: every kit from the build image, a release checked by checksum |
-| [plans/paletted.md](plans/paletted.md) | 8-bit paletted textures: P8 in Direct3D, the paletted texture extensions in OpenGL, a converted copy made again when the palette changes. Done with 0.13.0 |
-| [plans/z24.md](plans/z24.md) | a 24-bit depth buffer for 16-bit depth requests: the probe, the comparison and the verdict. Done with 0.13.0 |
 
 Every code folder has a `README.md` (what it is, its files, how to
 build and test it). The larger ones have a `design.md` with their
@@ -128,7 +126,7 @@ only one document uses is explained there.
   ([core/design.md section 7](../core/design.md#7-fences)).
 - **FSAA, MSAA**: full-scene antialiasing, done here by multisampling.
   Each pixel keeps 2, 4 or 8 samples, and a resolve averages them into
-  the picture. A game asks for it, or the GeForce tab forces it
+  the picture. A game asks for it, or the Games tab forces it
   ([hal32/design.md section 15](../hal32/design.md#15-multisampling),
   [hw/3d.md "Multisampling"](hw/3d.md#multisampling)).
 - **G92, NV92, Tesla**: the 8800 GT and the 9800 GT carry a G92, the
@@ -201,7 +199,7 @@ only one document uses is explained there.
   digital screen
   ([hw/display.md "Outputs and connectors"](hw/display.md#outputs-and-connectors)).
 - **Transparency antialiasing**: antialiased edges for alpha-tested
-  cutouts. With the GeForce tab's switch on and a 4x or 8x FSAA, the
+  cutouts. With the Games tab's switch on and a 4x or 8x FSAA, the
   driver turns the alpha test of such a draw (GREATER or GEQUAL against
   a reference of 64 to 191, blending off) into alpha to coverage
   ([hal32/design.md section 15](../hal32/design.md#15-multisampling),

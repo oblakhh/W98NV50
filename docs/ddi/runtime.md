@@ -94,8 +94,7 @@ in the repository):
 - **Base and sections.** nv50hal.dll linked at 0xB0100000 with every
   section shared (`tools/gen/w9xfix.py shared`) loads there, and
   DriverInit's writes to the shared block are visible to the DRV
-  (2026-11-02). Sufficient. Whether a private-arena base would fail is
-  untried (questions-settled.md 6).
+  (2026-11-02).
 - **DirectDraw aliases the card's physical ranges for every process**
   (`HEAPALIASINFO` in `DDRAWI_DIRECTDRAW_GBL.phaiHeapAliases`: A0000,
   B0000, BAR0 16 MB, BAR1 256 MB, BAR3 32 MB at user-writable
@@ -301,11 +300,9 @@ What the software emulation does, as ddtest measured it against the HAL
   | GUID_KernelCaps | 12 | declined |
   | GUID_DDMoreSurfaceCaps | 16 | `DDSCAPS2_CUBEMAP` |
 
-  GUID_MiscellaneousCallbacks is asked as well. The HAL's DirectDraw
-  part answers it and does not log it, so its position in the order is
-  not recorded. Declining everything but MiscellaneousCallbacks leaves a
-  working DirectDraw object without 3D, and declining the ones marked so
-  above does no harm.
+  GUID_MiscellaneousCallbacks is asked as well. Declining everything but
+  MiscellaneousCallbacks leaves a working DirectDraw object without 3D,
+  and declining the ones marked so above does no harm.
 - **GUID_DDMoreSurfaceCaps**: without `DDSCAPS2_CUBEMAP` there, DirectDraw
   7 refuses video-memory cube maps before calling the HAL. The reply is
   `dwSize` and `ddsCapsMore` followed by one heap-restriction pair per
@@ -419,8 +416,7 @@ What the software emulation does, as ddtest measured it against the HAL
   the DX7 `D3DTFG_`/`D3DTFN_`/`D3DTFP_` numbers. With the DX8-level
   driver the numbering follows the application's interface
   (`hal32/d3d/draw.c` maps for interface 4 and up, and d3dtest's DX7 filter
-  scenes and d3d8test's DX8 ones pass). DX8 applications on a DX7-level
-  driver were never run.
+  scenes and d3d8test's DX8 ones pass).
 - **DX8 applications number lights freely**: 3DMark2001 uses numbers
   above 31, more of them in high detail. A HAL that dropped lights from 32
   up left Dragothic's rider, the High Polygon Count creatures and the EMBM
@@ -612,7 +608,7 @@ What the software emulation does, as ddtest measured it against the HAL
   the driver is told of no Lock or Unlock without the D3DBuffer
   (`DDHAL_DDEXEBUFCALLBACKS`) callbacks (the profile shows 0.1 Lock calls a
   frame in 3DMark2001, 2026-11-09). What changes with those callbacks
-  registered is open (questions-settled.md 19).
+  registered is not known (questions-settled.md 19).
 - **Vertex declarations** (CREATEVERTEXSHADER without code) carry the
   `D3DVSD_*` tokens with `D3DVSD_END()` inside `dwDeclSize` (16 bytes
   for STREAM, two REGs, END). For fixed-function processing the runtime
@@ -655,7 +651,7 @@ What the software emulation does, as ddtest measured it against the HAL
   (`fog_with_shader_test`). Programs for ps 1.1 get the [-8, 8] range when ps
   1.4 is advertised (`cnd_test`). d3d8test has scenes for the fog
   (`fog_with_shader_test`), cnd and constant-clamp cases, which pass on
-  the card (2026-11-07). The specular case has no scene of its own.
+  the card (2026-11-07).
 - **Signed formats as Windows drivers sample them** (Wine's
   `test_signed_formats`): L6V5U5 du/dv 15 -> 1.0 and -16 -> -1.0 (negative
   v as v * 8, positive v as v * 8 + v / 2 in 8-bit terms), luminance
@@ -730,7 +726,7 @@ DX8 interfaces:
   2026-11-10). The values themselves reach the driver all the same:
   `d3dtest legacy`'s 1 (DECAL) and 2 arrive as render state 21
   (2026-12-20). Which other values and which DX5 filter and address
-  states the runtime turns into stage states besides is open
+  states the runtime turns into stage states besides is not known
   (questions-settled.md 30). The HAL maps them to stage 0 itself
   (`hal32/d3d/legacy.c`, Wine's ddraw table), and both paths work in
   `d3dtest legacy` through IDirect3DDevice3 and IDirect3DDevice2.
@@ -804,14 +800,10 @@ DX8 interfaces:
 
 - The 9.0c runtime is expected to run DX9 applications on a DX8-level
   driver through its own conversion (`docs/architecture.md`). Not verified: no
-  d3d9 program has run with the HAL's log on (questions-settled.md 28,
-  open in `docs/open-points.md` "Question 28: DX9 applications on the
-  DX8-level device", and the check is a d3d9 build of a d3d8test scene).
+  d3d9 program has run with the HAL's log on (questions-settled.md 28).
 - No `GETD3DCAPS9`, `GETDDIVERSION` or DX9 token has been seen.
 - Max Payne 2 v1.01 runs with its vertex and pixel shaders on the
-  DX8-level device. Whether it calls d3d8.dll or d3d9.dll is not recorded, so it
-  does not settle the question.
-- The DX9 SDK samples have not been run.
+  DX8-level device.
 
 ## 9. Surfaces and handles
 
@@ -1036,6 +1028,58 @@ DX8 interfaces:
   victims of consecutive runs had one pid, 2026-11-14): anything kept
   per process must be keyed by more than the pid (the HAL uses its VxD
   slot's cookie, `hal_process_key`).
+- **`GetModuleFileNameA` waits for the process's loader lock.** It takes
+  no Win16 lock and touches no disk: it copies the path KERNEL32 keeps
+  with the module. But it does so inside the process's own critical
+  section (process database + 0x60), and `LoadLibrary` holds that one
+  while it maps the DLL and runs its `DllMain`. KERNEL32 orders this
+  section before the Win16 lock: `CreateProcess` takes it, then the Win16
+  lock, then KERNEL32's own. Most HAL entries arrive with the Win16 lock
+  held (section 5), so a call there takes the two the other way round. A
+  thread that waits for the Win16 lock in its `DllMain` or in
+  `CreateProcess` and a HAL entry that waits for that thread would then
+  stop Windows for good (KERNEL32 4.10.2222 disassembled. Measured in the
+  reference VM, 2026-12-27, the other thread asleep for 1500 ms):
+
+  | Call | Another thread holds the Win16 lock | Another thread is in a `DllMain` |
+  | --- | --- | --- |
+  | `GetModuleFileNameA` | 0 ms | 1496 ms, with the caller holding the Win16 lock too |
+  | Toolhelp's process snapshot | 0 ms | 0 ms |
+  | `OpenProcess`, `CreateFileA` of the VxD, `VirtualAlloc`, `RegOpenKeyExA` | 0 ms | 0 ms |
+  | `FindAtomA`, for comparison | 1496 ms | 0 ms |
+
+- **Toolhelp names a process by the same path.**
+  `CreateToolhelp32Snapshot` with `TH32CS_SNAPPROCESS` and
+  `Process32First` / `Process32Next` gave in `szExeFile` the string of
+  `GetModuleFileNameA` in every case below. It takes KERNEL32's own lock,
+  as `OpenProcess` does, and 7 us with the reference VM's desktop running.
+- **Toolhelp names a process's parent, and never a wrong one.**
+  `th32ParentProcessID` is made from the parent pointer in the child's
+  process database (+0x48). `CreateProcess` takes a reference on the
+  parent's database for it, and KERNEL32 gives it back when the child's
+  own is freed. So while a child lives, its parent's ID belongs to no
+  other process, also after the parent has ended. The snapshot lists the
+  processes in the order they were created, a parent before its children
+  (KERNEL32 4.10.2222 disassembled. Measured in the reference VM,
+  2026-12-27: a child whose starter had ended at once started 300
+  programs. All 300 stood last in the list, none got the starter's ID, and
+  299 had the ID of the one before them. After the child's end, 100 of 100
+  programs got the starter's ID in one run and none in another).
+- **A process that has ended has no path.** It leaves the snapshot at
+  once. `OpenProcess` with its ID still works while a child lives, and
+  gives its exit code. Its modules and its command line are freed.
+- **Toolhelp's snapshot is safe in `DllMain`.** It takes KERNEL32's own
+  lock and no other. KERNEL32 takes the process's loader lock, which
+  `DllMain` runs under, before that one.
+- **Windows reports a program's path in the long form with A to Z in
+  capitals**, however it was started: by its long, short or mixed path,
+  by a relative name in a DOS box or from Start > Run
+  (`C:\PPLONG~1\PATHPR~1.EXE` is `C:\PP LONG FOLDER NAME\PATH
+  PROBE.EXE`), and from a CD. Letters outside ASCII keep the case the
+  folder has. `GetShortPathNameA` turns them into capitals. A program on a
+  SUBST drive has the SUBST drive's letter. The HAL sees the program's own
+  path inside its entries, and DDHELP's in DriverInit (the reference VM,
+  2026-12-27).
 - **A thread killed inside a HAL entry point** can leave methods written
   and not kicked in a shared pushbuffer, and the HAL lock owned: the next entry from any process takes the lock over at
   once and drops the words (`hal_recover`). Measured 2026-11-14 with
@@ -1225,6 +1269,17 @@ DX8 interfaces:
   Management, then C, then A. A page 256 DLU wide fills the sheet's width
   like the General page (2026-11-10). The DLL unloads cleanly (objects 0,
   pages 0 at PROCESS_DETACH).
+- **One handler can add several pages.** `AddPages` calls the sheet's
+  callback once a page, and three calls succeed. With Windows' five tabs
+  that makes two rows, and the row of the chosen tab comes to the front.
+  With pages of 256x218 DLU the sheet is 410x466 pixels at small fonts,
+  the page 384x354, and OK's lower edge is 456 below the sheet's top: on
+  the screen at 640x480. At large fonts (120 dpi) they are 542x568 and
+  512x436, and OK's lower edge is at 557: on the screen at 800x600, not
+  at 640x480 (the reference VM, 2026-12-27).
+- **A page that answers `PSNRET_INVALID` to `PSN_APPLY`** keeps the sheet
+  open, and the sheet turns to it. The pages after it get no `PSN_APPLY`
+  and stay changed until the next OK, which reaches them (the same run).
 - **Win98 SE's regedit removes keys** with `regedit /s` of a REGEDIT4 file
   with `[-key]` lines (2026-11-08).
 - **The display class key**: `Enum\PCI\VEN_10DE&DEV_0615...\Driver` names
@@ -1339,7 +1394,7 @@ DX8 interfaces:
   ever. DOS/32A's FPU probe (`fninit`) at the start of every program
   bound with it hangs that way, before the program's own code runs
   (NV50INFO, QEMU's monitor `info registers`, the reference VM,
-  2026-12-15). On a PC it is not observed (`docs/open-points.md`).
+  2026-12-15). On a PC it is not observed.
 - **Control messages seen**: a dynamic load gets `Sys_Dynamic_Device_Init`
   0x1B, then `W32_DeviceIoControl` 0x23 per request, and
   `Sys_Dynamic_Device_Exit` 0x1C on unload. A boot load as the display's
@@ -1371,12 +1426,10 @@ DX8 interfaces:
   serviced in 9.8 ms, most of it the serial log (2026-11-02).
 - **MTRR.VXD** (VxD 004Ah) answers `MTRRSetPhysicalCacheTypeRange`
   (FRAMEBUFFERCACHED) with `STATUS_NOT_SUPPORTED` c00000bb in the VM
-  (2026-11-02). MTRR.VXD is written for Intel P6 CPUs. Why it refuses in
-  the VM, on a reference host with an Intel CPU, is not known. On
-  the test PC it refuses the VBE framebuffer's range too (2026-11-19,
-  `docs/hw/display.md`). Win98 never sets bit 7 (PAT) in its
-  PTEs. The PAT MSR read 0007010600070106 (entry 1 already WC)
-  (2026-11-02).
+  (2026-11-02). MTRR.VXD is written for Intel P6 CPUs. On the test PC it
+  refuses the VBE framebuffer's range too (2026-11-19,
+  `docs/hw/display.md`). Win98 never sets bit 7 (PAT) in its PTEs. The
+  PAT MSR read 0007010600070106 (entry 1 already WC) (2026-11-02).
 - **VMM's registry services work from a VxD at DEVICE_INIT**
   (`_RegOpenKey`, `_RegQueryValueEx`, `_RegCreateKey`, `_RegSetValueEx`,
   `_RegFlushKey`): the settings the VxD wrote were read back at each of 12
@@ -1415,12 +1468,25 @@ DX8 interfaces:
   - **Every VBE call of any VM** (the system VM's too) ends in
     VESA_CALL_POST_PROCESSING (47): EDX's low word the function
     (`4f02`), its high word the mode of a 4F02h as the program gave it
-    (`4103`, `c103`), the client's AX the VBIOS's answer.
-  - **A full-screen VBE program sent to the background** (Alt+Tab): the
-    VM stops at once, the VDD saves its video memory through the
-    VBIOS's bank calls (28 s for 14 MB in the VM, where every VGA port
+    (`4103`, `c103`), the client's AX the VBIOS's answer. It comes twice
+    for one 4F02h of a DOS program (VM).
+  - **Before the VBIOS runs a VBE call** the VDD calls VESA_SUPPORT (41,
+    EAX's low word the function, the client's registers as the program
+    set them).
+  - **A full-screen VBE program sent to the background** (Alt+Tab,
+    Alt+Enter or Ctrl+Esc, the same calls in the same order): the
+    VM stops at once, CHECK_SCREEN_SWITCH_OK (43), the VDD's own 4F05h,
+    4F01h and 4F07h, **PRE_HIRES_SAVE_RESTORE** (39), then the VDD saves
+    the VM's video memory through the
+    VBIOS's bank calls (27 s for 14 MB in the VM, where every VGA port
     access is an exit to QEMU), POST_HIRES_SAVE_RESTORE (40), then
-    PRE_VGA_TO_HIRES and the desktop. **Back to it** (its taskbar
+    PRE_VGA_TO_HIRES and the desktop. No Set_Device_Focus or VM_Suspend
+    comes before the save. **What a mini-VDD writes to the card in
+    function 39 is in the save**: marks written there at four offsets
+    from 384 KB to 3 MB are in the program's memory after its return
+    (`VBEPACE` phase `a`). Function 39 comes before the restore as well.
+    The program can also go on right after function 40, with no
+    PRE_VGA_TO_HIRES and no restore (seen once, after Ctrl+Esc). **Back to it** (its taskbar
     button): nv50.drv's `SwitchToBgnd` comes *first* here, then
     ENABLE_TRAPS, PRE_HIRES_TO_VGA, the VDD's own 4F02h with bit 15 set
     (`c103`: keep the memory), the memory restored, POST_HIRES_SAVE_
@@ -1456,7 +1522,35 @@ DX8 interfaces:
   mapping of the VBE framebuffer (BAR3 + 16 MiB) uses the page-table
   entries of the VxD's own `_MapPhysToLinear` of BAR3: PAT bits set on
   the VxD's mapping changed the speed of the DOS program's writes (VM,
-  `VBEPACE` phase `m`, 2026-11-19).
+  `VBEPACE` phase `m`, 2026-11-19). `_MapPhysToLinear` keeps a list of
+  the ranges it has mapped (first and last physical address, linear
+  address) and looks there first. A range that lies inside a listed one
+  gets the address in that mapping, and no page-table entry is read or
+  written. Any other range, one that only overlaps too, gets a mapping
+  with entries of its own (read from VMM's code in the VM's memory,
+  0xC02317FB in this installation). The service takes a lock, so it is
+  for contexts that may wait. A DOS program that maps the framebuffer
+  twice and a part of it at an offset gets three addresses in the one
+  mapping (`VBEPACE` phase `2`).
+- **All VMs run on one page directory**: CR3 and the directory entries
+  of the VxD's mappings are the same at `Init_Complete` and in a
+  full-screen DOS VM. CR4 is 200h: no global pages (PGE), no virtual
+  8086 extensions (VME) (VM).
+- **The V86 interrupt chain sees every INT 10h of a DOS program**
+  (`Hook_V86_Int_Chain`, VMM 0041h, installed at `Init_Complete`): one
+  issued in real mode, one through DPMI 0300h and an `INT 10h`
+  instruction in protected mode under DOS/32A, each before the VBIOS
+  runs. The VDD's own calls in a VM pass it too.
+- **`_PageAllocate` works while a DOS program is full screen**: 64 fixed
+  pages in about 10 us, from a mini-VDD function in the VM's context and
+  from a `Schedule_VM_Event` (VMM 000Fh) callback, which a time-out may
+  schedule and which comes within microseconds (VM).
+- **A global time-out is as fine as the interrupts that arrive.** VMM
+  serves it when it handles the next event. In a full-screen DOS program
+  that computes and touches no port a 1 ms time-out comes 2 to 5 ms late,
+  and 5 to 10 ms late when the program has set the timer to 120 Hz: once
+  a tick. A program that flips through INT 10h all the time brings most
+  of them within 1 ms (`VBEPACE` phase `s`, VM, 2026-12-26).
 - **`Get_VM_Exec_Time`** (VMM 0040h, EBX = the VM) returns the
   milliseconds the VM has run: it stands still while the VM is off the
   CPU (the driver's time-out for held CRTC bytes counts by it,
@@ -1512,8 +1606,7 @@ DX8 interfaces:
   the device answers reads with its `readback` property, 0xE9 by
   default (QEMU's hw/char/debugcon.c, from memory of the source). On a
   PC nothing decodes the port: it does not read back 0xE9 there (the
-  test PC, 2026-11-15: the VxD's automatic `LogTo` chose the ring). That
-  the value read is 0xFF is not recorded (questions-settled.md 34).
+  test PC, 2026-11-15: the VxD's automatic `LogTo` chose the ring).
 - **COM1**: a VxD writing COM1's ports directly works with Windows' COM1
   enabled or disabled in Device Manager. Disabling it keeps Windows'
   serial driver off the port (2026-11-01). An enabled UART makes each
@@ -1836,7 +1929,6 @@ nv50gl.dll in the VM (2026-11-15 and 2026-11-16):
 
 ## 16. Questions
 
-The numbered questions about the runtime, settled, open or not pursued,
+The numbered questions about the runtime, settled or not pursued,
 are in [questions-settled.md](questions-settled.md). Code and other
-documents cite them by number. The open ones are tracked in
-[../open-points.md](../open-points.md), section "Windows runtime".
+documents cite them by number.

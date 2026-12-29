@@ -890,7 +890,7 @@ row and `gl_has_genmip`, `genmip.c`, docs/history/plans/gl14-plan.md WP6 and D12
 
 **Paletted textures** (`pal.c`, `GL_EXT_paletted_texture` and
 `GL_EXT_shared_texture_palette`, the points G1-G12 of
-`docs/plans/paletted.md`). The card samples no index format, so a
+`docs/history/plans/paletted.md`). The card samples no index format, so a
 colour index image keeps its indices and the chain holds them looked
 up:
 
@@ -1147,7 +1147,10 @@ channels is needed. Windowed and full screen are one path. Per swap
    (median 8) after the blank. The test program `gldemo` alone misses none in 3599 (card
    B, the reference VM, a profiling build, 2026-11-25, `docs/software.md`
    "The Serious Sam demos: the revolver's flash and the dips"). The
-   window's count line gives these copies beside the missed blanks.
+   window's count line gives these copies beside the missed blanks. On the
+   test PC windows of up to 410 waits had 0 or 1 missed blanks and 0 to 3
+   late copies, and 1105 waits of Unreal Tournament had none
+   (2026-12-22).
 3. **The visible region**: `GetRandomRgn(hdc, rgn, SYSRGN)` and
    `GetRegionData`, which Windows 98 answers in the DC's coordinates
    (`docs/ddi/runtime.md` 15a), moved by `GetDCOrgEx` to the drawable's.
@@ -1814,6 +1817,9 @@ fetch". What they settled in the design:
   glv_settings`) at the first textured draw of every batch, and the
   swap reads it three or four times. Asking less often saves ring-0
   time and no frame rate, so it stays.
+- **A game's own settings** (`core/profile.h`, `SETTINGS.md` "Settings
+  for one game") are looked up once, in nv50gl.dll's `DllMain`, by the
+  program's full path. `glv_settings` lays them over every copy it reads.
 - **`glFinish` waits for everything sent**, as GL says. Unreal
   Tournament 2003 and Quake III call it every frame, and the GPU idles
   at each frame's start until the next first kick. A `glFinish` before
@@ -2001,8 +2007,6 @@ Deliberate, each logged once where a program can run into it:
     centre for all its samples (3.6.6 decides per sample)
   - depth and stencil pixel rectangles are written by the CPU into every
     sample, without the coverage mask
-  - whether `MSAA_MASK` affects `CLEAR_BUFFERS` is not measured (gl/
-    clears with every sample's mask)
 - Paletted textures (section 5): every colour index format keeps 8 bits
   an index (`GL_TEXTURE_INDEX_SIZE_EXT` 8, the extension lets the GL
   choose), so `GL_COLOR_INDEX1_EXT` to `GL_COLOR_INDEX4_EXT` keep more
@@ -2071,7 +2075,7 @@ Deliberate, each logged once where a program can run into it:
   resolves into the drawable's single-sampled buffer and copies that,
   one pass more than a resolve straight into the window's rectangles.
 
-What is open about any of these is in `docs/open-points.md`, "OpenGL".
+These limits stay until a program needs more.
 
 ## 13. The OpenGL gates
 

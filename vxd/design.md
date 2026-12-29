@@ -165,7 +165,7 @@ destroyed with `Destroy_Process` (0x34).
 
 ## 6. Settings and the registry
 
-The user settings are `struct nv50_settings` (api.h, 64 bytes; model in
+The user settings are `struct nv50_settings` (api.h, 68 bytes; model in
 `core/settings.c`: defaults, clamps, registry form, the flip rule). **The VxD is the only writer** of the key
 `HKLM\Software\W98NV50\nv50`. The Windows 98 registry ignores the case
 of key names and keeps the spelling a key was created with, so a key
@@ -176,8 +176,8 @@ log](../docs/history.md#2026-12-08-capitals)).
 
 - At load it reads one DWORD per field, named like the field (`scale1`,
   `vsync`, `fps_div`, `fan_mode`, `fan_fixed`, `primary`, `secondary`,
-  `scale2`, `aniso`, `fsaa`, `fps_max`, `flags`; a decimal string is
-  taken too)
+  `scale2`, `aniso`, `fsaa`, `fps_max`, `flags`, `scale3`; a decimal
+  string is taken too)
   through VMM's `_RegOpenKey`/`_RegQueryValueEx`, takes the defaults of
   `core/settings.c` for what is absent and clamps; one `settings: <name>
   <value> (registry | default | ...)` line each. No INF writes defaults:
@@ -186,7 +186,9 @@ log](../docs/history.md#2026-12-08-capitals)).
   a value changed (logged as `settings: SET gen N`) and writes the values
   back with `_RegCreateKey`/`_RegSetValueEx`/`_RegFlushKey`. A changed fan
   mode or floor applies at once. SETTINGS_SET reports a value it clamped
-  (a fan floor below the VBIOS's minimum is raised to it).
+  (a fan floor below the VBIOS's minimum is raised to it). Every
+  SETTINGS_SET, one that changes nothing too, reads the mini-VDD's
+  switches again (section 7): the GeForce tab applies `ShadowLfb` so.
 - Readers: nv50.drv (the display policy, at DriverInit, before every
   native set and on its settings escape), nv50hal.dll (vsync, frame
   limit, anisotropy, FSAA, the transparency antialiasing switch of
@@ -229,21 +231,27 @@ log](../docs/history.md#2026-12-08-capitals)).
 
 ## 7. Registry switches
 
-DWORDs in the same key, none written by the driver; absent means the
-default. The kit's `.REG` files and `tools/vm/nvreg.sh` set them.
+DWORDs in the same key; absent means the default. The GeForce tab writes
+`ShadowLfb` (`tab32/README.md`), the kit's `.REG` files and
+`tools/vm/nvreg.sh` set the others.
 
 | Value | Read | Meaning |
 | --- | --- | --- |
 | `LogTo` | at load | where the log goes (section 8) |
 | `MiniVDD` | at `Init_Complete` (a restart applies it) | 1 (default): the mini-VDD functions are registered; 0: nothing is registered, the driver as without a mini-VDD |
-| `DosSecond` | `Init_Complete` and every MODE_SET | a second screen in a full-screen DOS box: 1 (default) its output onto head 0 before the VBIOS's mode set, 0 head 1 off |
+| `DosSecond` | `Init_Complete`, every MODE_SET and every SETTINGS_SET | a second screen in a full-screen DOS box: 1 (default) its output onto head 0 before the VBIOS's mode set, 0 head 1 off |
 | `DosFlip` | the same | 1 (default): a DOS program's display start written as one (section 11); 0 the VBIOS's three writes |
 | `DosRetrace` | the same | 1 (default): the retrace bit lasts 15 lines in such a program; 0 as the VBIOS set it. Needs `DosFlip` |
 | `LfbWC` | at load | 1 (default): write-combining for the VBE modes' linear framebuffer (section 12); 0 uncached |
+| `ShadowLfb` | the same | 1 (default): a DOS program's linear framebuffer is kept in ordinary memory (section 11, "The shadow framebuffer"); 0 none of it runs. Needs `MiniVDD` and `DosFlip` |
+| `ShadowLfbKB` | the first time `ShadowLfb` is 1 (a restart applies a change) | how much memory it may use, default 8192. The rest of the framebuffer stays direct |
+| `ShadowLfbTest` | with `ShadowLfb` | test hook: that many clean pages of the picture on show are compared with the card after every flip and tick (about 0.7 ms a page) |
 | `DispFallback` | every MODE_SET | the mode set's give-up B (`core/disp/design.md` section 16): 0 (default) re-init and LEAVE, 1 FULL, 2 LEAVE as it is |
 | `DispTest` | every MODE_SET, armed once per value | test hook, `kind << 8 \| count`: 1 the next count sets fail before they push (`fail_set`), 2 the next count inits take the first idle read (`early_take`), 3 the next init fails at step count 1-3 (`fail_init`), 4 the next count supervisor requests dropped (`skip_super`; at stage 1 it wedges the engine: a session's last test), 5 the next count requests left unacked (`stick_intr`: the storm guard trips, interrupts are polled for the rest of the boot), 6 the storm guard allows count x 1000 passes |
+| `DosFlipRate` | with the mini-VDD's switches | for measuring: 1 to 60 logs a DOS program's page flips a second (`flip: ... starts in ... ms`) every so many seconds. 0 (default): no line |
 | `DosFlipTest` | with the mini-VDD's switches | test hook: starts written inside a moving window of lines are split 40 us apart, to find the line on which the display takes the start (`docs/testing.md`) |
-| `RescanTest` | every DISP_RESCAN | test hook: port 2's DAC load test answers this value (1: a screen without EDID; 0 the DAC's own answer), so a VM without a second screen can plug one in |
+| `DosTrace` | at `Init_Complete` (a restart applies it) | test hook (`dostrace.c`): 1 logs which of the VDD's calls, control messages and INT 10h calls come around a full-screen DOS box, and lets `VBEPACE` ask for measurements (`docs/testing.md` section 2.3). It hooks INT 10h and registers eleven more mini-VDD functions. Absent or 0: none of that |
+| `RescanTest` | every DISP_RESCAN | test hook: port 2's DAC load test answers its low byte (1: a screen without EDID; 0 the DAC's own answer), so a VM without a second screen can plug one in, and port 1's its second byte (257: both, two more screens for a card whose own is on port 3) |
 | `EdidTest` | every DISP_RESCAN | test hook: 1 reads every port's EDID once more through the core's DDC code and logs it with the rescan's address probe (0x50 answered or not), the primary's too (the rescan skips it), after probing the ports when nothing has (the VBE path); nothing is kept (`nv50_native_edid_test`) |
 | `GammaDeathReset` | when a program ends: the death of a process that owned buffers, or the end or last buffer of the program whose ramp the gamma rule keeps | test hook: 0 leaves out the identity ramp the VxD puts back then (section 5), with a `TEST HOOK` line, so that what Windows does after a killed program shows (`gammatest crash`). Absent or 1: the reset |
 | `RefuseCardTest` | at load | test hook: 1 the card check refuses the card at the engines' first init (`refuse_test`, nothing written to the engines), 2 the open is skipped as if it had refused the card. Each is a `TEST HOOK` line. Shows what Windows does on a card the driver refuses (`docs/testing.md` section 2.3) |
@@ -457,6 +465,43 @@ Serving INT 10h 4F07h in the driver was considered and not built: the
 program the pacing was seen in does not call it, a hook of the interrupt
 does not reach the protected-mode interface's copy, and a wait for the
 display inside ring 0 would hold up the game's timer interrupts.
+
+**The shadow framebuffer** (`shadow.c`, `ShadowLfb`, on by default).
+While a DOS program is full screen in a VBE mode with the linear
+framebuffer, the page-table entries of the window it draws into point at
+ordinary memory, so its reads and writes run at memory speed. The driver
+copies what changed to the card. `core/shadowfb.c` keeps the books, and
+`docs/history/plans/shadowfb-plan.md` has the reasons.
+
+- **Start**: the first time the switch is 1, the window's page tables are
+  mapped, all 4096 entries checked, INT 10h hooked in VMM's V86 chain and
+  the mini-VDD functions 39 and 43 registered. A failure says so, and the
+  driver works as without the switch.
+- **On** at the first function 47 after a 4F02h with the linear bit. The
+  memory (`ShadowLfbKB`) is allocated then, in pieces of 256 KB. After a
+  mode set that clears, the VBIOS's 256 KB are read from the card and the
+  other pages zeroed on both sides. About 40 ms, nearly all of it the
+  reading. After a mode set that keeps the memory, pages come by use.
+- **A display start** copies the dirty pages of its picture before it is
+  committed. **A time-out every 16 ms** takes pages the program has begun
+  to use, for at most 1.5 ms, and copies what is dirty in the picture on
+  show. It leaves a tick out while the BIOS draws or sets a mode.
+- **The card gets everything back** before a mode set, a BIOS call that
+  draws, the VDD's save (43 pauses, because the VDD makes bank calls of
+  its own before 39) and at the VM's end. After the VDD's restore the
+  pages the program had used are read back in one go.
+- **Switched off** while a program runs, the card gets everything back at
+  once, or at the end of the event that is under way: function 47 can
+  give up the CPU while it allocates the memory.
+- **A program that uses the bank window** (4F05h, or a write to CR1C to
+  CR1F from outside the BIOS) has its pages direct until its next mode
+  set.
+- **An entry that is not what the driver left there** ends the shadow
+  until the restart. The memory is freed only when all 4096 entries hold
+  the window again, and never when Windows goes down.
+
+Each session ends with two `shadow: ... ended` lines: pages zeroed, read
+and copied, what took them back, and the longest flip and tick.
 
 ## 12. Write-combining
 

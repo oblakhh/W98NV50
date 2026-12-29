@@ -65,9 +65,9 @@ extern BOOL native_active;              /* the native path sets the modes now */
 extern WORD wNativeDisplay, wReleasePolicy;     /* SYSTEM.INI keys (init.c) */
 extern WORD wStartTest;                 /* SYSTEM.INI StartTest, a test switch (init.c): 1 DriverInit fails, 2 Enable, 3 the API check */
 extern WORD wPrimary, wSecondary;       /* the display policy the next native set applies (settings_get, API 9) */
-extern WORD wScale1, wScale2;           /* each port's scaling (digital screens) */
+extern WORD wScale1, wScale2, wScale3;  /* each port's scaling (digital screens) */
 extern DWORD dwRefresh;                 /* the refresh Display Properties chose (0, Hz, NV50_REFRESH_OPTIMAL) */
-BOOL settings_get(void);                /* init.c: SETTINGS_GET into wPrimary .. wScale2; FALSE = no answer */
+BOOL settings_get(void);                /* init.c: SETTINGS_GET into wPrimary .. wScale3; FALSE = no answer */
 BOOL native_verdicts(void);             /* modes.c: MODE_LIST again for wPrimary (which modes fit the primary screen) */
 extern struct nv50_settings nvsettings; /* init.c: what the last SETTINGS_GET answered (the VxD's raw values) */
 LONG native_settings(void);             /* modes.c: NV50_ESC_SETTINGS (below) */

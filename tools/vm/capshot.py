@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """capshot.py - one frame of the GTS 250's output from the USB capture card, as a PNG.
 
-    capshot.py OUT.png [--dev /dev/videoN] [--skip N] [--raw]
+    capshot.py OUT.png [--dev /dev/videoN] [--skip N] [--frame auto|ycbcr|gbr] [--raw]
 
 The capture card (MacroSilicon MS2130, "C1-1 USB3 Video") sits on the
 card's DVI-I port 1 through a DVI-to-HDMI cable. DVI sends RGB without an
@@ -23,7 +23,11 @@ the GTS 250 sends. Needs ffmpeg; no Python dependencies.
 The plane swap is applied only when the frame is not real YCbCr (over a
 tenth of its samples out of the RGB gamut, looks_ycbcr): with the
 dongle's EDID seen at POST (stream open while the VM starts) the colours
-arrive right (2026-11-08).
+arrive right (2026-11-08). The guess fails on a picture of saturated colours,
+which fits no reading well: disp-set's test bars over HDMI are real YCbCr and
+came out with their colours swapped. --frame says what the frame is: ycbcr
+(real, no swap), gbr (the channels as planes, swapped back), auto (the guess,
+the default).
 
 While tools/vm/capview.sh holds the device (a person watching), the frame
 comes from its latest.jpg instead: the first one written after the call
@@ -91,7 +95,7 @@ def looks_ycbcr(y, cb, cr):
 
 def main(argv):
     args = argv[1:]
-    dev, skip, raw, out = "/dev/video0", 60, False, None
+    dev, skip, raw, frame, out = "/dev/video0", 60, False, "auto", None
     while args:
         a = args.pop(0)
         if a == "--dev":
@@ -100,7 +104,9 @@ def main(argv):
             skip = int(args.pop(0))
         elif a == "--raw":
             raw = True
-        elif out is None:
+        elif a == "--frame" and args and args[0] in ("auto", "ycbcr", "gbr"):
+            frame = args.pop(0)
+        elif out is None and not a.startswith("--"):
             out = a
         else:
             print(__doc__.strip(), file=sys.stderr)
@@ -139,8 +145,7 @@ def main(argv):
     # swapped planes have it wherever blue or red is low: black, green,
     # Windows' teal (2026-11-08).
     if not raw and not nosignal:
-        proper = looks_ycbcr(y, cb, cr)
-        if proper:
+        if frame == "ycbcr" or (frame == "auto" and looks_ycbcr(y, cb, cr)):
             raw = True
             r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "yuvj444p",
                                 "-s", f"{W}x{H}", "-i", "-", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"],

@@ -29,6 +29,8 @@ at `/opt/watcom` or `$WATCOM`). `make baremetal` runs them.
   VBE alias (`docs/hw/display.md` "Framebuffer address"): with the alias
   the bars show in a full-screen DOS box under the driver, without it the
   screen stays black
+- **`mirrormap/mirrormap.py`** writes a level for Duke Nukem 3D with a
+  mirror in front of the player, as wide as you ask. It runs on the host.
 - **`vbepace/` (`VBEPACE.EXE`, `DOS32A.TXT`, `selftest.sh`)**: `h` a loop
   whose gaps are the stretches the program did not run, `t` the same under
   a 120 Hz timer (PIT and INT 8 as Build-engine games set them: the ticks'
@@ -39,7 +41,10 @@ at `/opt/watcom` or `$WATCOM`). `make baremetal` runs them.
   `f` BL=00h unsynchronised, `p` the protected-mode interface (4F0Ah), `c`
   the VGA's CR0C/CR0D alone through the ports once a retrace (for the
   driver's trap of the display start), `m` the linear framebuffer's speed
-  (a page filled a byte at a time in columns and rows: ns a byte), each
+  (a page filled a byte at a time in columns and rows: ns a byte), `d` a
+  bar drawn into the page on show, `g` the same with 2560 bytes a line and `G` with 5120,
+  `x` pages drawn whole in columns in one colour a frame, then shown (a
+  picture with two colours is a wrong frame), each
   call's length and the flips' intervals as histograms. The pages carry a
   white band over their last tenth, so `tools/capture/capwatch.py` counts
   frames shown from a wrong start. The phases run in the order given

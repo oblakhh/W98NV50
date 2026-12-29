@@ -27,7 +27,8 @@
  * DirectDraw's and Direct3D's locks. VirtualQuery goes to VMM directly.
  */
 #include "hal.h"
-#include "settings.h"
+#include "games.h"
+#include <tlhelp32.h>
 
 #define MAX_PROCESSES 64
 /* A slot is claimed and given back with a locked compare-exchange on its
@@ -45,6 +46,17 @@ static struct {
 } procs[MAX_PROCESSES];
 static volatile LONG cookies;
 u64 fb_gpu;
+
+/* What the registry has for the process in slot i of procs[] (games.h),
+ * looked up once, at its first hal_settings. It counts only while `cookie`
+ * is the slot's: the next process with the same id has another. Used
+ * inside the HAL alone, under its lock. */
+static struct {
+    DWORD cookie;
+    DWORD serial;                       /* hs_serial that s was made from */
+    struct nv50_profile p;
+    struct nv50_settings s;             /* p over hs, while p sets anything */
+} own[MAX_PROCESSES];
 
 /* Does the calling process own slot i: its marker page is committed,
  * readable and holds the slot's cookie and process id. */
@@ -114,7 +126,9 @@ static int claim(void)
     return -1;
 }
 
-static HANDLE vxd(void)
+/* the calling process's slot, its VxD handle opened at the first call;
+ * -1: the VxD does not answer */
+static int vxd_slot(void)
 {
     DWORD pid = GetCurrentProcessId(), got;
     struct nv50_info info;
@@ -123,7 +137,7 @@ static HANDLE vxd(void)
     int i, slot;
     for (i = 0; i < MAX_PROCESSES; i++) {
         if (procs[i].state != SLOT_LIVE || procs[i].pid != pid) continue;
-        if (owns(i)) return procs[i].h;
+        if (owns(i)) return i;
         /* an exited process with the same id: its handle is not ours */
         if (forget(i, pid, TRUE))
             hal_log("VxD handle of an exited process %08lx dropped (slot %d)", pid, i);
@@ -132,14 +146,14 @@ static HANDLE vxd(void)
         reclaim();
         if ((slot = claim()) < 0) {
             hal_log("more than %d processes use DirectDraw", MAX_PROCESSES);
-            return NULL;
+            return -1;
         }
     }
     h = CreateFileA(NV50CORE_DEVICE_NAME, 0, 0, NULL, OPEN_EXISTING, 0, NULL);
     if (h == INVALID_HANDLE_VALUE) {
         procs[slot].state = SLOT_FREE;
         hal_log("cannot open %s (error %lu)", NV50CORE_DEVICE_NAME, GetLastError());
-        return NULL;
+        return -1;
     }
     ZeroMemory(&info, sizeof info);
     if (!DeviceIoControl(h, NV50_IOCTL_GET_INFO, NULL, 0, &info, sizeof info, &got, NULL) ||
@@ -147,35 +161,39 @@ static HANDLE vxd(void)
         procs[slot].state = SLOT_FREE;
         hal_log("nv50core.vxd: GET_INFO failed or API %lu, want %u", (DWORD)info.api_version, NV50CORE_API_VERSION);
         CloseHandle(h);
-        return NULL;
+        return -1;
     }
     mark = (volatile DWORD *)VirtualAlloc(NULL, 4096, MEM_COMMIT, PAGE_READWRITE);
     if (!mark) {
         procs[slot].state = SLOT_FREE;
         hal_log("VirtualAlloc for the VxD handle's marker failed (error %lu)", GetLastError());
         CloseHandle(h);
-        return NULL;
+        return -1;
     }
     procs[slot].cookie = (GetTickCount() ^ ((DWORD)__sync_add_and_fetch(&cookies, 1) << 16) ^ pid) | 1;
     mark[0] = procs[slot].cookie;
     mark[1] = pid;
     fb_gpu = info.fb_gpu;
+    own[slot].cookie = 0;               /* the process before had it */
     procs[slot].pid = pid;
     procs[slot].h = h;
     procs[slot].mark = mark;
     __asm__ volatile("" : : : "memory");
     procs[slot].state = SLOT_LIVE;      /* filled: lookups may match it from here */
-    return h;
+    return slot;
+}
+
+static HANDLE vxd(void)
+{
+    int i = vxd_slot();
+    return i >= 0 ? procs[i].h : NULL;
 }
 
 DWORD hal_process_key(void)
 {
-    DWORD pid = GetCurrentProcessId();
-    int i;
-    if (vxd())
-        for (i = 0; i < MAX_PROCESSES; i++)
-            if (procs[i].state == SLOT_LIVE && procs[i].pid == pid && owns(i)) return procs[i].cookie;
-    return pid;                         /* the VxD not reachable: the pid (reused, but better than nothing) */
+    int i = vxd_slot();
+    if (i >= 0) return procs[i].cookie;
+    return GetCurrentProcessId();       /* the VxD not reachable: the pid (reused, but better than nothing) */
 }
 
 /* ------------------------------------------------------------ the census
@@ -318,34 +336,100 @@ void vxd_bo_own(DWORD handle)
  * Direct3D context, else at most every HAL_SETTINGS_MS (the flip path asks
  * at every Flip; nvset or the tab may change them while a game runs). A
  * new gen is logged. Clamped again here, so a policy never sees a value
- * out of range. */
+ * out of range. A game with settings of its own gets a copy of its own
+ * (own_settings). */
 static struct nv50_settings hs;
 static DWORD hs_tick, hs_state;         /* 0 never read, 1 read, 2 the last read failed */
+static DWORD hs_serial;                 /* counts what hs has held: the games' copies follow it */
 
-const struct nv50_settings *hal_settings(BOOL now)
+/* The process own_settings found last, its slot and the slot's cookie */
+static struct {
+    DWORD pid, cookie;
+    int slot;
+} found;
+
+/* The program is found by Toolhelp's process list, not by
+ * GetModuleFileNameA: that one waits for the process's loader lock, whose
+ * owner may be waiting for the Win16 lock most entries arrive with
+ * (docs/ddi/runtime.md section 10). */
+static void own_lookup(int i)
+{
+    static char line[GAMES_LINE];
+    DWORD cookie = procs[i].cookie;
+    ZeroMemory(&own[i], sizeof own[i]);
+    games_lookup(&own[i].p, line);
+    hal_log("settings: pid %lx is %s", GetCurrentProcessId(), line);
+    own[i].cookie = cookie;             /* last: a thread that dies above leaves nothing behind */
+}
+
+/* The calling process's settings: hs, or its own copy. This runs on every
+ * draw, so vxd_slot(), which asks VirtualQuery, is left out while the
+ * process is the one of the last call and its slot's cookie the same. That
+ * a new process has the id of a dead one cannot mislead it: what uses the
+ * settings is a flip chain or a context, and making one goes through
+ * vxd_slot() (hal_process_key), which finds the dead one's slot and drops
+ * its cookie. LockOff, a debug switch, lets two processes in at once: the
+ * general settings for all. */
+static const struct nv50_settings *own_settings(void)
+{
+    DWORD pid = GetCurrentProcessId();
+    int i = found.slot;
+    if (hal_lock_off) return &hs;
+    if (pid != found.pid || procs[i].cookie != found.cookie) {
+        if ((i = vxd_slot()) < 0) return &hs;
+        if (own[i].cookie != procs[i].cookie) own_lookup(i);
+        found.pid = pid;
+        found.slot = i;
+        found.cookie = procs[i].cookie;
+    }
+    if (!own[i].p.set) return &hs;
+    if (own[i].serial != hs_serial) {
+        nv50_profile_apply(&own[i].p, &hs, &own[i].s);
+        own[i].serial = hs_serial;
+        hal_log("settings: pid %lx gets vsync %lu, frame limit %lu fps, anisotropy %lu, fsaa %lu, taa %s (gen %lu)", pid,
+                (DWORD)own[i].s.vsync, (DWORD)own[i].s.fps_max, (DWORD)own[i].s.aniso, (DWORD)own[i].s.fsaa,
+                own[i].s.flags & NV50_FLAG_TAA ? "on" : "off", (DWORD)own[i].s.gen);
+    }
+    return &own[i].s;
+}
+
+/* hs from the VxD */
+static void read_settings(void)
 {
     struct nv50_settings s;
-    DWORD t = GetTickCount(), e;
-    if (hs_state && !now && t - hs_tick < HAL_SETTINGS_MS) return &hs;
-    hs_tick = t;
+    DWORD e;
     ZeroMemory(&s, sizeof s);
     if ((e = vxd_call(NV50_IOCTL_SETTINGS_GET, NULL, 0, &s, sizeof s)) != 0) {
         /* never read: the defaults; else the last good copy stays (a
          * game under "off" must not fall back to "application") */
-        if (hs_state == 0) nv50_settings_defaults(&hs);
+        if (hs_state == 0) {
+            nv50_settings_defaults(&hs);
+            hs_serial++;
+        }
         if (hs_state != 2)
             hal_log("SETTINGS_GET: error %lu; %s", e, hs_state ? "the last settings read stay" : "the default settings");
         hs_state = 2;
-        return &hs;
+        return;
     }
     nv50_settings_clamp(&s);
-    if (hs_state != 1 || s.gen != hs.gen)
+    if (hs_state != 1 || s.gen != hs.gen) {
         hal_log("settings gen %lu: vsync %lu (0 application, 1 on, 2 off), frame limit %lu fps (0 none), anisotropy %lu "
                 "(0 application), taa %s", (DWORD)s.gen, (DWORD)s.vsync, (DWORD)s.fps_max, (DWORD)s.aniso,
                 s.flags & NV50_FLAG_TAA ? "on" : "off");
+        hs_serial++;
+    }
     hs = s;
     hs_state = 1;
-    return &hs;
+}
+
+const struct nv50_settings *hal_settings(BOOL now)
+{
+    DWORD t = GetTickCount();
+    if (!hs_state || now || t - hs_tick >= HAL_SETTINGS_MS) {
+        hs_tick = t;
+        read_settings();
+    }
+    return own_settings();
 }
 
 /* The gamma caps (DDCAPS2_PRIMARYGAMMA, D3DCAPS2_FULLSCREENGAMMA): while

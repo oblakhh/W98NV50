@@ -1,8 +1,10 @@
 # The shadow framebuffer: ordinary memory under a DOS program's VBE framebuffer
 
-Written 2026-11-19. A design, not built; nothing in the driver changes
-until step S0's findings are in. It is roadmap item 3 (`docs/roadmap.md`) and takes up
-the columns written into the VBE framebuffer, parked in
+Written 2026-11-19, carried out in December 2026. The shadow framebuffer
+is on by default since 2026-12-27. How it works today is in
+`vxd/design.md` section 11, what is left to test in
+`docs/open-points.md`. The bookkeeping is `core/shadowfb.c`, the Windows
+side `vxd/shadow.c`. The plan takes up the columns written into the VBE framebuffer, parked in
 `docs/history/plans/minivdd-plan.md` section 5d. The facts it rests on are in
 `docs/hw/display.md` "Release and DOS boxes", `docs/ddi/runtime.md`
 section 13 and `docs/software.md` "Duke Nukem 3D in a full-screen DOS box"; what this file adds is
@@ -33,8 +35,13 @@ writes the card through (section 3.3).
   PC 82 % of its display starts come one frame after the one before and
   14 % two frames (65 % and 28 % uncached; the trap's log, 2026-11-19,
   `docs/hw/display.md` "The VBE framebuffer's caching").
+- Reads are slower still, and write-combining does not help them. Duke
+  Nukem 3D's frame rate drops in front of a mirror (the owner, 2026-12-26).
+  Its engine draws a small mirror by reading the picture back from the
+  card (`docs/software.md` "Duke Nukem 3D in a full-screen DOS box").
+  `VBEPACE`'s phase `r` measures such a copy.
 - The write-combining gain is used up. What is left is to take the
-  program's writes off the bus altogether.
+  program's writes and reads off the bus altogether.
 
 ## 2. The idea, and the requirement
 
@@ -45,7 +52,7 @@ card, in rows through a write-combining view,
 
 - at each trapped page flip, what is dirty in the page that becomes
   visible, before the display start is committed (section 6);
-- at each vertical blank, what is dirty in the visible page, for
+- at each tick, about once a frame, what is dirty in the visible page, for
   programs that draw into the page on show (section 5);
 - everything dirty, and the PTEs back to the card, before anything else
   reads or writes the card's memory: a mode set, a BIOS call that draws,
@@ -66,8 +73,8 @@ answers it with three properties:
    a bank call, an allocation that fails) ends in sync-down, a loud log
    line and the direct mapping of today (section 11).
 
-It is off by default until section 13's tests have run (`ShadowLfb`,
-section 10).
+It is on by default (`ShadowLfb`, section 10), by the owner's decision
+of 2026-12-27, before the tests of S5 and S6 are complete.
 
 ## 3. The mechanism
 
@@ -86,15 +93,14 @@ section 10).
   (`core/os/win9x_vxd.c` `bar_pat_write_combine`); the change is seen in
   the DOS VM. So the page tables of this range are the same in both
   contexts.
-- **Assumed, to verify in S0**: Windows 98 runs every VM on one page
-  directory (one CR3), or at least shares the system arena's page tables
-  between all of them. Check: log CR3 and the window's PDEs from the
-  CRTC trap in the DOS VM and compare with the values at load.
-- **Assumed, to verify in S0**: a second `_MapPhysToLinear` of a range
-  inside an existing mapping does not write the PTEs again. Evidence so
-  far: the PAT bit set at the VxD's load survives the DOS program's
-  later DPMI 0800h call (a rewritten PTE would have lost bit 7, and the
-  program's rows would be slow).
+- **Fact** (`docs/ddi/runtime.md` section 13, VM): every VM runs on one
+  page directory. CR3 and the window's PDEs in the DOS VM are those of
+  the load, and all 4096 PTEs still map the window after the program's
+  own mapping.
+- **Fact** (the same place): `_MapPhysToLinear` of a range inside the
+  VxD's mapping returns the address in it from a list of its own. It
+  neither reads nor writes a PTE, so a swapped entry stays as it is and
+  does not hide the mapping.
 - The 4096 PTEs are 4 KB entries: the PAT code refuses a 4 MB PDE and
   checks each PTE's frame before it touches it; the shadow code does the
   same.
@@ -111,18 +117,18 @@ Names and numbers as in `ref/vmdisp9x/vmm.h` (reference only) and RBIL
 table 01265; **the semantics below are from the DDK's documentation as
 remembered, not from a document in the repository, and none of these
 services is used by the driver today except where noted**. Each is
-confirmed in S0 before a step depends on it.
+confirmed before a step depends on it (S0 did so where the table says it).
 
 | Service | Number | Use here |
 | --- | --- | --- |
 | `_MapPhysToLinear` | 006Ch | used today: BARs, the page directory and the page tables (`core/os/win9x_vxd.c`). The shadow reaches the program's PTEs the same way |
 | `_PageAllocate` (`PG_SYS`, `PAGEFIXED`) | 0053h | used today (the log ring, `os_pinned_alloc`). The shadow's pool, in pieces of 64 pages; fixed pages are locked, no `_LinPageLock` (0063h) is needed |
-| `_CopyPageTable` | 0061h | reads PTEs into a buffer: the physical address of each pool page. Alternative: the walk the PAT code does. Unverified |
+| `_CopyPageTable` | 0061h | the physical addresses of the pool's pages. Works (S2) |
 | `_PageFree` | 0055h | the pool, at disarm |
-| `Hook_V86_Int_Chain` | 0041h | INT 10h of the DOS VM before the VBIOS runs (section 8). Unverified: that an interrupt simulated for a protected-mode program (DPMI 0300h, a reflected INT 10h) passes the chain |
+| `Hook_V86_Int_Chain` | 0041h | INT 10h of the DOS VM before the VBIOS runs (section 8). It sees DPMI 0300h and an INT 10h in protected mode too (S0) |
 | `Hook_Device_Service` | 0090h | a hook on `_MapPhysToLinear` itself, to see a second mapping of the window (section 8). Unverified: hooking a C-convention VMM service |
-| `Schedule_VM_Event` | 000Fh | pool growth from the DOS VM's context instead of the time-out's (3.4). Unverified |
-| `Set_Global_Time_Out`, `Cancel_Time_Out` | 003Ch, 003Eh | used today (`vxd/main.c`, `vxd/minivdd.c`): the blank tick (section 5) |
+| `Schedule_VM_Event` | 000Fh | not needed: the pool is allocated whole at arming (3.4). Works (S0) |
+| `Set_Global_Time_Out`, `Cancel_Time_Out` | 003Ch, 003Eh | used today (`vxd/main.c`, `vxd/minivdd.c`): the tick (section 5) |
 | `Get_VM_Exec_Time`, `Enable_Local_Trapping` | 0040h, 0098h | used today (`vxd/minivdd.c`), unchanged |
 
 Not usable for the swap itself, as far as the documentation goes
@@ -165,10 +171,9 @@ another way to the card's memory.
   write-combining already (MTRR.VXD on the test PC, PAT in the VM:
   `docs/hw/display.md`), and BAR1 + x equals BAR3 + 16 MiB + x after
   init (card B, `nv50tool vbe-fb`, 2026-11-15, `docs/hw/display.md`
-  "Framebuffer address"). **Not verified**: that this still holds in a
-  full-screen DOS box, after the release and the VBIOS's mode set. S0
-  compares the two views there (a pattern written through one, read
-  through the other, at 0, 1 MiB, 8 MiB and the last page of the mode).
+  "Framebuffer address"). It
+  holds in a full-screen DOS box too, both ways, from the first page to
+  the last (S0, the same section).
 - **Fallback**: a second mapping of the window's physical range with its
   own PTEs (`_PageReserve` + `_PageCommitPhys`; a second
   `_MapPhysToLinear` hands out the same PTEs) and the PAT bit on those.
@@ -182,10 +187,13 @@ commit of a start, a BIOS call.
 Rule 6 (never touch VRAM the VBIOS owns: the first 256 KB and the last
 1 MB): the window is VRAM from 0, and the VBIOS's VBE modes scan out
 from 0. The copy writes there only what the DOS program wrote, to the
-addresses it wrote, in a mode the VBIOS set for it; it never writes a
-byte of a page the program has not touched, and nothing above VRAM
-16 MiB. The last 1 MB is out of reach. This reading of the rule is the
-owner's to confirm before S3 (section 15).
+addresses it wrote, in a mode the VBIOS set for it, and nothing above
+VRAM 16 MiB. The last 1 MB is out of reach. The owner has agreed to this
+exception from the rule, for this copy only (2026-12-26). The one other
+write is the zeroing of section 3.4. It is not part of that exception and
+needs none: it leaves out the first 256 KB and never comes near the last
+1 MB. It does reach pages the program has not touched, so it runs only
+with `ShadowLfb` 1 and only up to the pool's limit.
 
 ### 3.4 Pages come into the shadow by use
 
@@ -193,24 +201,60 @@ The driver does not know how much of the window a program uses (Duke
 Nukem 3D: seven pages of 480000 bytes; the VBIOS reports 14336 KB). So:
 
 - At arming every page is direct and its accessed bit is cleared.
-- At every sync point (the blank tick, a flip) the driver looks at the
+- **After a mode set that clears the memory** the pages are taken at
+  once and without reading: "Taking pages by zeroing them" below.
+- At every sync point (a tick, a flip) the driver looks at the
   accessed bits of the direct pages. A page the program has touched is
-  taken into the shadow: read from the card view into a pool page (the
-  card's content, whatever it is: the VBIOS's cleared memory, or kept
-  memory after a mode set with bit 15), then the PTE swapped. At most
-  `SHADOW_TAKE_MAX` pages a sync point (proposed 32; from S0's read
-  speed, so that a tick stays under 2 ms), the rest at the next.
-- The pool grows in pieces of 64 pages (256 KB) while fewer than 64 are
-  free, from the DOS VM's context (`Schedule_VM_Event`), because the
-  time-out's callback may use asynchronous services only
-  (`vxd/vmm9x.h`, the comment at `vmm_set_global_time_out`). If S0
-  finds no context in which `_PageAllocate` may be called during play,
-  the pool is allocated whole at arming, sized by `ShadowLfbKB`.
+  taken into the shadow: the write-combining buffers drained (the card
+  view does not see what waits in them), the page read from the card
+  view into a pool page, then the PTE swapped. At most
+  1.5 ms a tick, the rest at the next. **Reading
+  is slow**: 0.68 ms a page in the VM (S0), about 1.2 ms on the test PC
+  by phase `r`'s four-byte reads. A tick under 2 ms takes 2 pages in the
+  VM and 1 on the test PC, and Duke Nukem 3D's 821 pages would take
+  7 to 14 s. So this is the way for the pages that cannot be zeroed:
+  after a mode set with bit 15, a BIOS call that draws, a return from
+  the background.
+- The pool is allocated whole at arming, in pieces of 64 pages (256 KB),
+  inside function 47: the zeroing below has no later moment. The
+  time-out's callback could not do it (asynchronous services only).
 - A page that cannot be taken (the pool at its limit, an allocation
   that fails) stays direct: correct, slow, one log line.
 
-Until its page is taken a program's first accesses go to the card as
-today, for one tick at most.
+Until its page is taken a program's accesses go to the card as today.
+
+**Taking pages by zeroing them.** A 4F02h without bit 15 asks for
+cleared memory, so zero is the right content of every page after it.
+**The VBIOS does not clear every page**: the times say that it clears
+about the picture and leaves the rest of the window as it was
+(`docs/hw/display.md` "Mode sets", inferred, not read back). A pool page
+of zeros over such a page would differ from the card. So the driver
+assumes nothing: it writes zeros to the pool page **and to the card**,
+and both agree whatever the VBIOS did. That costs a copy a page instead
+of a read, 1.4 us in the VM. The rule (`nv50_shadow_take_zero`), all of
+it needed:
+
+1. The 4F02h was seen before the VBIOS ran (the INT 10h hook) with bit
+   15 of BX clear, and it answered 004Fh. The bit of the program's
+   request decides, not the mode number the VBIOS keeps.
+2. It is the first function 47 after that call. Function 47 comes twice
+   for one 4F02h (S0's logs), and the program may have drawn in
+   between. The second one changes nothing.
+3. Nothing has run since: the pool is allocated and the pages are taken
+   inside that function 47. A tick, a flip, a BIOS call or a switch ends
+   the chance.
+4. The page's accessed bit, cleared at arming, is still clear. This
+   catches a program that ran after all.
+5. The page is not in the VBIOS's 256 KB (rule 6). Those 64 pages are
+   read, 45 to 80 ms once a mode set, or come by use.
+
+What the VBIOS wrote after its clear, outside the 256 KB, is zeroed
+with the rest. VBE promises the program cleared memory there, and no
+such write is known. What else is lost is what the desktop left in
+[1 MB, 16 MB): its picture, which is drawn again at the return, and
+flip chains of a DirectDraw program in the background. A DOS program
+may overwrite these today, but one that uses few pages does not. S2
+checks that such a program comes back right.
 
 ### 3.5 States, and the two ways down
 
@@ -221,6 +265,10 @@ Per VM (one at a time, the VM of `mv_flip_vm` in `vxd/minivdd.c`):
   bit, on the display; pages are taken as they are used.
 - **held off**: armed once, then something forbade it (section 11);
   stays so until the VM's next mode set.
+- **dead**: off until the restart (section 11).
+
+Between functions 39 and 40 the shadow is **paused** as well: all pages
+direct, none taken.
 
 Two operations take pages out, both for the whole window at once:
 
@@ -231,23 +279,27 @@ Two operations take pages out, both for the whole window at once:
 - **discard**: PTEs restored without a copy. Used only where the card's
   content is the newer one (after the VDD's restore, section 7).
 
+An entry that no longer holds its pool page is left alone in both: the
+page counts as lost, the state is dead and the pool is never freed.
+
 Neither frees the pool; the pool is freed at disarm, from a context
 that may call `_PageFree`, and **never while any PTE holds one of its
-frames** (counted; a non-zero count at free is an error line and the
-free does not happen).
+frames**: they are counted, all 4096 entries are looked at, and the
+free does not happen when one is found.
 
 ### 3.6 TLB
 
 - Every PTE store is followed by `INVLPG` of that linear address, as in
   the PAT code. `INVLPG` also removes a global entry, which a CR3 reload
-  would not; whether Windows 98 sets CR4.PGE is not known (S0 logs CR4).
+  would not; Windows 98 does not set CR4.PGE (S0, VM).
 - A cleared dirty or accessed bit needs the `INVLPG` too: the CPU sets
   the bit in the PTE only when the TLB entry does not have it yet.
 - Windows 98 runs one processor: no other CPU holds a stale entry.
 - Other VM contexts: the TLB is the CPU's, not a context's; the entry
   is gone for all. Stores happen in ring 0 while no VM runs.
 - Cost: one `INVLPG` and one later page walk per changed page; 118
-  pages for a fully dirty 800x600x8 page a frame. To be measured (S0).
+  pages for a fully dirty 800x600x8 page a frame, 68 ns each in the VM
+  (S0): 8 us.
 
 ## 4. Reading back from video memory
 
@@ -282,41 +334,39 @@ screen only when the driver copies them.
   one committed; the engine's mirror 0x61940c / 0x619434 when none was
   trapped yet) plus pitch x height of the mode. Its shadowed pages with
   the dirty bit set are copied in ascending order; for each, the bit is
-  cleared and the entry invalidated **before** the copy. Pitch and
-  height come from what the VBIOS armed; which registers hold them
-  (the VGA offset register with its extension bits, head 0's armed
-  viewport) is S0's finding. Until a geometry is established, or when
-  it reads implausible, the range is the whole window: more copying,
-  never less than needed.
-- **When**: at the start of the vertical blank, so the copy runs ahead
-  of the beam (a full 800x600x8 page takes about 0.5 ms in rows on the
-  test PC; the blank is 45 lines of 32 us in the VBIOS's 525-line
-  raster there, `docs/hw/display.md`). Lag: what the program draws
-  during one frame is on the screen in the next. At most one frame.
+  cleared and the entry invalidated **before** the copy. The pitch is in CR13 and CR3B. The height is CR12's with its two
+  bits in CR07, or the picture's height in head 0's raster when that is
+  more. (On a digital screen the VBIOS scales 800x600 into a 480-line
+  raster, so the raster alone is not enough.) When a value is
+  implausible, the range is the whole window: more copying, never less
+  than needed.
+- **When**: at a tick, about once a frame, **anywhere in the frame**:
+  the time-out cannot be placed in the blank (below). A copy that the
+  beam overtakes tears, as unsynchronised drawing does today. Lag: what
+  the program draws during one frame is on the screen in the next. No
+  rule of the bookkeeping depends on where or how late a tick comes.
 - **The clock.** No interrupt of the card arrives while the display is
   released, and the engine is the VBIOS's: the vertical-blank interrupt
   is not switched on (it would be hardware code in the VBIOS's state,
   with no nouveau dump to diff against: rule 5). A trap of port 3DAh is
   ruled out by measurement (82000 reads a second, the sound 200 ms
   late: `docs/hw/display.md` "A longer retrace bit"). The clock is a
-  global time-out steered by head 0's line counter (0x616340, read
-  today by `flip_commit`): each callback reads the line, computes the
-  time to the blank's first line (`mv_take[1]`, the raster's total
-  `mv_total`, both set by `flip_arm`) and arms the next time-out for
-  it. A callback that finds itself outside the blank copies all the
-  same (the bound on the lag counts more than a tear) and counts it.
-- **Not measured**: how finely a global time-out can be placed in a
+  global time-out, armed again at each tick. Steering it by head 0's
+  line counter buys nothing at the grain below.
+- **The clock's grain**: how finely a global time-out can be placed in a
   full-screen DOS box. Known: time-outs are punctual during play (the
   500 ms tick is served 0.13 to 0.2 ms late on average; the driver's 10
-  ms poll runs, `docs/hw/display.md`). S0 measures a 1 ms time-out's
-  lateness as a histogram, with and without a program that sets the PIT
-  to 120 Hz (`VBEPACE` phase `t`). If the grain is coarser than the
-  blank, the copy tears now and then like any unsynchronised drawing;
-  it stays correct.
+  ms poll runs, `docs/hw/display.md`). **Measured in S0** (VM): the
+  grain is the interrupts that arrive. In a program that touches no port
+  a 1 ms time-out is 2 to 5 ms late, and with the PIT at 120 Hz, as
+  Build-engine games have it, up to 7.6 ms: one chance a timer tick.
+  The blank is 1.4 ms, so **the tick cannot be placed in it** this way.
+  The copy stays correct and tears like unsynchronised drawing. A
+  program that flips is not concerned: its copy runs at the flip.
 - **`DosRetrace`** is unchanged and still wanted: it lengthens the
   card's own retrace bit (CR11), which the program polls itself. A
   program that waits for the bit and then draws has its drawing copied
-  at the next blank, the frame it was aiming at.
+  at the next tick.
 - The tick runs for every armed VM, flipping or not: a flipping game
   may also draw into the page on show. With nothing dirty it reads the
   visible range's PTEs and returns.
@@ -387,7 +437,7 @@ anything else touches the card's memory.
 | --- | --- | --- |
 | The program sets another mode (INT 10h AH=00h) | PRE_INT_10_MODE_SET (48), before the VBIOS (today's `flip_disarm`) | sync-down, disarm |
 | The program sets a mode through 4F02h | the INT 10h hook (section 8), before the VBIOS; VESA_CALL_POST_PROCESSING (47) after it | before: sync-down (with bit 15 the kept memory must be the program's). After: arm again if it is an LFB mode, else disarm |
-| Alt+Tab, Alt+Enter, any switch to the background | to be found in S0, see below | sync-down before the VDD's save |
+| Alt+Tab, Alt+Enter, any switch to the background | PRE_HIRES_SAVE_RESTORE (39), before the first bank call (S0) | sync-down before the VDD's save, and no taking of pages until 40 |
 | The VDD's restore when the program comes back | POST_HIRES_SAVE_RESTORE (40), POST_HIRES_TO_VGA (5) | discard (nothing should be shadowed; a count above 0 is logged), accessed bits cleared, armed |
 | The desktop comes back | PRE_VGA_TO_HIRES (6) | sync-down if anything is still shadowed, with a warning: it should have happened before |
 | The VM ends, or dies | `vxd_minivdd_vm_gone` (VM_Not_Executeable), today's path | sync-down while the VM still owns the CRTC, else discard; disarm; the pool freed |
@@ -399,27 +449,28 @@ stops the VM at once and saves its video memory through the VBIOS's
 bank calls, that is from the card, then calls POST_HIRES_SAVE_RESTORE
 (`docs/ddi/runtime.md` section 13). Hidden pages the program has drawn
 and not yet shown are in the shadow only; the save must find them on
-the card. A call that comes before the save is needed. Candidates, none
-registered or observed in this role yet:
+the card. **PRE_HIRES_SAVE_RESTORE (39) is that call** (S0,
+`docs/ddi/runtime.md` section 13): it comes after the VM has stopped and
+1.6 ms before the first bank is read, with Alt+Tab, Alt+Enter and
+Ctrl+Esc alike, and what the driver writes to the card in it is in the
+save. CHECK_SCREEN_SWITCH_OK (43) comes earlier still. The VDD issues a
+4F05h, 4F01h and 4F07h of its own between 43 and 39, and they pass the
+INT 10h chain: the hook must not take that 4F05h for the program's
+(8.2), or every switch holds the VM off. So S2 pauses at 43, and finds
+out what ends the pause when the switch is refused.
+`Set_Device_Focus` and `VM_Suspend` come too late or not at all. The save
+takes about 27 s in the VM and the driver's time-outs run during it, so
+the tick must take no page between 39 and 40.
 
-1. PRE_HIRES_SAVE_RESTORE (function 39 in `ref/vmdisp9x/vxd_vdd.h`; not
-   in `vxd/vmm9x.h`, never seen).
-2. CHECK_SCREEN_SWITCH_OK (43).
-3. The `Set_Device_Focus` control message (0Fh, received by the VxD
-   today) or `VM_Suspend` (0Dh).
-4. The VDD's own bank calls, if it makes them as INT 10h in the VM:
-   the hook of section 8 then sees 4F05h before the first byte is read.
-
-S0 logs all four against the save in the VM. **If none comes before
-the VDD reads the card, the design stops there** (gate S0): a program
-brought back from the background would find old content in its hidden
-pages.
+The program can also go on right after 40, with neither PRE_VGA_TO_HIRES
+nor a restore (seen once, after Ctrl+Esc): 40 has to arm again.
 
 On the way back the VDD sets the mode again with bit 15, restores the
 memory through the bank calls and calls POST_HIRES_SAVE_RESTORE: all of
 it lands on the card while every page is direct, and the program's
 first accesses take the pages into the shadow again, read from the
-restored card.
+restored card. S2 reads the pages the program had used before the save in
+one go, inside function 40: 821 pages in 0.44 s in the VM.
 
 The driver's own release and re-take of the display (PRE_HIRES_TO_VGA,
 `RestoreDesktopMode`) are not changed. The window's PTEs are all direct
@@ -450,12 +501,9 @@ under the shadow and read old content.
   and give back pages all the time (each take reads from the card).
   More than `SHADOW_SYNC_MAX` sync-downs in a second (proposed 8) puts
   the VM in "held off", with a log line.
-- **Unverified**: that the chain sees an INT 10h a protected-mode
-  program issues through its extender (DOS/4GW, DOS/32A: DPMI 0300h or
-  a reflected interrupt). `VBEPACE`'s phase `b` (section 13) is the
-  test. If it does not, the same calls are seen too late (function 47
-  for VBE calls only) and text output through the BIOS would be wrong:
-  gate S4.
+- The chain sees an INT 10h that a protected-mode program issues under
+  DOS/32A, as an instruction and through DPMI 0300h (S0). For VBE calls
+  VESA_SUPPORT (41) comes before the VBIOS as well.
 
 ### 8.2 The bank window in a linear mode
 
@@ -467,9 +515,9 @@ through 4F05h and A0000h writes to the card under the shadow.
 - The protected-mode interface's bank function does not pass INT 10h;
   its table names ports 3B4h-3DAh only (`docs/hw/display.md` "Set
   Display Start in a DOS box, timed"), so the bank is a CRTC register
-  and its write comes through the trap of 3D5h. Which index is S0's
-  finding (a trace of one call, as the flip's eight writes were found);
-  a write to it is treated like 4F05h.
+  and its write comes through the trap of 3D5h. It is
+  CR1C to CR1F (S0, `docs/hw/display.md` "Framebuffer address");
+  a write to one of them is treated like 4F05h.
 
 A program in a banked mode (no linear bit) is never armed: section 9.
 
@@ -479,11 +527,9 @@ A program in a banked mode (no linear bit) is never armed: section 9.
   and by a library): by `docs/ddi/runtime.md` section 13 VMM maps a
   physical range once and hands out the same linear address, so both
   are the program's PTEs and both see the shadow. Evidence so far is
-  for a program's mapping against the VxD's (the PAT bits). To verify:
-  `VBEPACE`'s phase `2` maps the window twice and a part of it at an
-  offset, logs the three linear addresses, writes through one and reads
-  through the others; with the shadow on the driver's test hook
-  (section 13) reports whether the card got it at the sync point.
+  for a program's mapping against the VxD's (the PAT bits), and since S0
+  phase `2`: the window mapped twice and a part at an offset are one
+  mapping.
 - **A mapping with other PTEs** (a range that starts below BAR3's
   upper half or reaches past the VxD's mapping, a VxD of the extender's
   own, any way the assumption fails) would write to the card under the
@@ -495,6 +541,8 @@ A program in a banked mode (no linear bit) is never armed: section 9.
   range and the linear address. (A mapping cannot be undone:
   `_MapPhysToLinear` has no inverse; so this lasts until the restart,
   and it says so.)
+- Only a range that reaches outside the VxD's mapping of BAR3 can have
+  other PTEs (3.1). The hook itself is not tried yet.
 - If the hook cannot be installed (unverified service use), phase `2`'s
   result in the VM and on the test PC decides whether the shadow may be
   on without it: gate S4.
@@ -561,12 +609,11 @@ system-arena mapping. Banked access is unchanged with the shadow off
 DWORDs under `HKLM\Software\W98NV50\nv50`, read with the others in
 `vxd_minivdd_switches` (at `Init_Complete` and every MODE_SET):
 
-- `ShadowLfb`: 0 (the default until the gates of section 14 have
-  passed) nothing of this plan runs; 1 on. Needs `MiniVDD` 1 and
+- `ShadowLfb`: 0 nothing of this plan runs; 1, the default, on. Needs `MiniVDD` 1 and
   `DosFlip` 1; with either 0 it is off and the log says why. Turning it
   off while a VM is armed: sync-down, disarm.
-- `ShadowLfbKB`: the pool's limit in KB, default 16384 (the whole
-  window). Pages beyond it stay direct.
+- `ShadowLfbKB`: the pool's limit in KB, default 8192 (Duke Nukem 3D
+  uses about 3.5 MB). Pages beyond it stay direct, and are not zeroed.
 - `ShadowLfbTest`: a test hook like `DosFlipTest`, never set in normal
   use (section 13).
 
@@ -587,15 +634,14 @@ program goes on with the direct mapping of today. The causes:
 - the card view fails its check at arming: off until the restart. The
   check proposed is read-only (a few words of a direct page read
   through the window and through the card view must be equal); a check
-  that writes would put a pattern on the screen. Whether reading is
-  enough, or S0's one-time written comparison is relied on, is decided
-  in S3;
+  that writes would put a pattern on the screen. S2 reads four words of
+  nine pages and relies on S0's written comparison for the rest;
 - a pool piece that cannot be allocated: the pages stay direct;
 - a second mapping (8.3), a bank call (8.2), too many sync-downs (8.1):
   held off or off as described there;
 - a tick that took longer than 2 ms, counted and logged with its
-  parts (pages taken, pages copied): the proposal for `SHADOW_TAKE_MAX`
-  is changed from such figures;
+  parts (pages taken, pages copied): the 1.5 ms
+  for taking pages is changed from such figures;
 - a time-out that cannot be armed (`Set_Global_Time_Out` refuses):
   sync-down and held off, as a page that is drawn into would never be
   shown.
@@ -606,8 +652,7 @@ existing look at the line counter (4000 reads at most).
 
 At disarm one summary line, in the manner of the flip trap's: pages
 taken, the pool's size, sync-downs by cause, pages copied at flips and
-at ticks, the longest flip copy and the longest tick, ticks inside and
-outside the blank.
+at ticks, the longest flip copy and the longest tick.
 
 ## 12. Costs
 
@@ -615,19 +660,28 @@ Measured figures are named with their source; everything else is to be
 measured in the step named.
 
 - **Locked memory**: what the program touches, rounded up to 256 KB,
-  plus up to 256 KB of free pool. Duke Nukem 3D at 800x600x8 with its
+  plus up to 256 KB of free pool, when pages come by use. **Taking by
+  zeroing locks what it takes, used or not**: the driver does not know
+  how much the program will use, so it is the whole of `ShadowLfbKB`.
+  Duke Nukem 3D at 800x600x8 with its
   seven pages: 3360000 bytes, 821 pages, 3.5 MB with the rounding. At
   most 16 MiB (`ShadowLfbKB`), only while a VM is armed. Bookkeeping:
-  4096 saved PTEs and 4096 pool indices, 24 KB, static.
+  48 KB, static (saved PTEs, the pool pages' addresses and two lists of
+  indices).
 - **The copy at a flip**: one page in rows. Measured: 500 us for
   800x600x8 written a byte at a time through the PAT mapping on the
   test PC (`VBEPACE` phase `m`, 2026-11-19); 0.38 ms in the VM. Through
-  BAR1 with `rep movsd`: to be measured (S0, the driver's log at S3).
+  BAR1 with `rep movsd` 1.4 us a 4 KB page in the VM, 0.16 ms for the
+  whole page (S0), at most 0.26 ms in play; the test PC's figure comes from the driver's log at S5.
   Larger modes scale with the page (1024x768x8: 786432 bytes).
 - **Against it**: the program's drawing at memory speed instead of 96
-  ns a byte in columns (46 ms a page on the test PC). What a frame of
-  Duke Nukem 3D gains is the test's result, not a forecast: the split
-  of its flips in the driver's log (82 % / 14 % today).
+  ns a byte in columns (46 ms a page on the test PC), and its reads. In
+  the VM Duke Nukem 3D doubles its frame rate in front of a small mirror
+  (`docs/software.md`), and `VBEPACE`'s phase `x` shows 59 frames a
+  second instead of 29. The flips of `vnp` are as punctual as without it
+  (3577 of 3588 one frame apart, 3574 of 3585 without), and 1 of 14400
+  ticks of its 120 Hz timer is late. `ShadowLfbTest` slows all of that
+  (52 flips a second, 103 late ticks in 60 s). The test PC's figure is S5's.
 - **The copy at a tick**: the dirty pages of the visible range; nothing
   for a program that only flips. Worst case one whole page a frame.
 - **The scan**: the visible range's PTEs read once a tick and once a
@@ -636,11 +690,9 @@ measured in the step named.
   taken; proposed: the whole table at ticks only, the visible range at
   flips). To be measured with the time-stamp counter in S2.
 - **Per dirty page**: one `INVLPG`, one page walk at the program's next
-  write, one 4 KB copy. To be measured (S0).
-- **Taking a page**: 4 KB read from the card. Reads through the window
-  are not measured anywhere in the repository; `VBEPACE`'s new phase
-  `r` measures them (S0). 821 pages for Duke Nukem 3D, once, at 32 a
-  tick: its first 26 frames.
+  write, one 4 KB copy. The first two are 68 ns in the VM (S0).
+- **Taking a page**: 4 KB read from the card, 0.68 ms in the VM, or 4 KB
+  of zeros written, 1.4 us there (3.4), which makes about 6 ms for the whole window.
 - **Sync-down**: every dirty shadowed page, at most the pool's size in
   rows (16 MiB at the measured 1 ns a byte: 17 ms), plus one `INVLPG` a
   page. At a mode set, a switch, a BIOS draw.
@@ -655,8 +707,10 @@ The page bookkeeping is portable C with the PTEs behind two functions
 state machine of 3.5, the visible range and its pages for odd pitches
 and straddling pages, take, clean, sync-down, discard, the pool's
 limit, every failed check of section 11, the invariant that no entry
-holds a pool frame after sync-down or discard. `core/tests/`, compiled
-by GCC and by `make watcom-check` (rule 2). The VxD's part (the
+holds a pool frame after sync-down or discard. `core/shadowfb.c` and
+`core/tests/test_shadowfb.c`, run as GCC and as Open Watcom build it
+(rule 2). A random walk of 60000 steps compares what the program reads
+and what the card holds with a model after each step. The VxD's part (the
 services, the hooks, the time-out) is `vxd/`.
 
 ### 13.2 The driver's test hook (`ShadowLfbTest`)
@@ -676,8 +730,8 @@ on its own:
 | Phase | What it does | What it shows |
 | --- | --- | --- |
 | `r` | fills the pages with a position-dependent pattern in rows and in columns, reads everything back, compares; times reads | read-back; the window's read speed (shadow off: the card's) |
-| `d` | draws a moving bar into the visible page only, once a retrace, never flips | the tick: the bar moves on the screen (`tools/capture/capwatch.py`, the VM's screenshots); the hook finds no mismatch |
-| `x` | the flip phases with every page drawn in columns before its flip, each page carrying its number; with and without the wait for the retrace, through 4F07h and through the protected-mode interface | no frame of old content (the capture, the hook); the flips' rates against the shadow off |
+| `d`, `g`, `G` | a moving bar drawn into the visible page only, once a retrace, no flip; `g` and `G` with 2560 and 5120 bytes a line | the tick: the bar that stands at the end is whole on the screen; the hook finds no mismatch |
+| `x` | pages drawn whole in columns, one colour a frame, then shown: through 4F07h after a wait for the retrace, and through the protected-mode interface without one | no captured frame has two colours; the hook; the frames a second against the shadow off |
 | `a` | draws all pages, hidden ones too, waits 20 s for the tester's switch to the desktop and back, then compares every page | sync-down before the VDD's save, the restore, arming again |
 | `b` | INT 10h AH=0Eh and AH=13h text into the visible page, then reads the cells' pixels through the window; then draws over them and reads again | 8.1: the hook sees the extender's INT 10h; the BIOS's pixels are in the program's view |
 | `2` | DPMI 0800h twice and once at an offset; the linear addresses; writes through one, reads through the others | 8.3 |
@@ -704,7 +758,9 @@ on the same boot arrangement:
    `x` the screen.
 2. Duke Nukem 3D, a few minutes of the same level: the driver's split
    of the flips (one frame, two frames), the summary line of section
-   11, the owner's eye on pace, wrong frames and sound. Alt+Tab out and
+   11, the owner's eye on pace, wrong frames and sound. The levels of
+   `tools/dos/mirrormap` for a small mirror, with `DosFlipRate` or the
+   game's DNRATE. Alt+Tab out and
    back in the game; quit to the desktop; start it again.
 3. Two or three other DOS games in VBE modes. **None is listed**: Duke
    Nukem 3D is the only DOS game measured in `docs/software.md`, and
@@ -721,19 +777,21 @@ on the same boot arrangement:
      should repeat), and one in a high-colour mode.
    Each goes into `docs/software.md` with what it does (mode, linear or
    banked, how it flips) from the trap's log.
+   Comanche 3 and F-22 Lightning II are no candidates: both use the
+   banked modes 101h, so the shadow stays off (the test PC, 2026-12-27).
 
 ## 14. Steps and gates
 
 | Step | What | Gate |
 | --- | --- | --- |
 | S0 | Measurements and logging only, no shadow: CR3, CR4 and the window's PDEs in the DOS VM against the load's; the card view (BAR1 against the window in a full-screen DOS box); functions 39 and 43, `Set_Device_Focus`, `VM_Suspend` and the INT 10h chain logged against the VDD's save; whether the chain sees an extender's INT 10h; the bank register's index; a 1 ms time-out's lateness; `VBEPACE` phase `r` (read speed) and `2` (addresses); `INVLPG`'s cost; where `_PageAllocate` may be called during play | every "unverified" of sections 3, 7 and 8 has an answer in `docs/ddi/runtime.md` or `docs/hw/display.md`. **Stop** if nothing precedes the VDD's save, or if the program's PTEs are not the VxD's in the DOS VM |
-| S1 | The bookkeeping in portable C with its tests (13.1) | `make test`, `make watcom-check` |
-| S2 | The VxD side without copies to judge: arming, taking pages by use, sync-down at every event of section 7, the hooks, the fallback; `ShadowLfbTest`; the summary line. `ShadowLfb` default 0 | VM: phases `r a b 2 k` pass with the shadow on; the killed program leaves every PTE direct; round trips and the six gates as before |
-| S3 | The flip copy and the tick | VM: phases `d x` pass, the hook counts no mismatch in a 30 s run of each; `VBEPACE 30 vnp`'s late flips not above the figures without the shadow; phase `m`'s columns at memory speed |
+| S1 | Done: the bookkeeping in portable C with its tests (13.1) | `make test`, `make watcom-check` |
+| S2 | Done in the VM, with the flip and tick copies already in: the VxD side: arming, taking pages by use, sync-down at every event of section 7, the hooks, the fallback; `ShadowLfbTest`; the summary line. `ShadowLfb` default 0 | VM: phases `r a b 2 k` pass with the shadow on; the killed program leaves every PTE direct; round trips and the six gates as before |
+| S3 | Done in the VM: the flip copy and the tick | VM: phases `d x` pass, the hook counts no mismatch in a 30 s run of each; `VBEPACE 30 vnp`'s late flips not above the figures without the shadow; phase `m`'s columns at memory speed |
 | S4 | The owner's decisions (section 15), the kit (`SHADOW0.REG`, `SHADOW1.REG`, the new `VBEPACE`), docs | the points of section 15 answered |
-| S5 | The test PC, 13.4 steps 1 and 2 | phases pass; Duke Nukem 3D: the share of one-frame flips above today's 82 %, no wrong frame, Alt+Tab and return right, the owner finds nothing worse |
+| S5 | In part: Duke Nukem 3D passes on the test PC (`docs/software.md`), without a switch to the desktop. The phases have not run there. The test PC, 13.4 steps 1 and 2 | phases pass; Duke Nukem 3D: the share of one-frame flips above today's 82 %, no wrong frame, Alt+Tab and return right, the owner finds nothing worse |
 | S6 | The test PC, 13.4 step 3 | each chosen game runs with the shadow as without, or better; findings in `docs/software.md` |
-| S7 | The default: `ShadowLfb` 1 | the owner's decision after S6 |
+| S7 | The default: `ShadowLfb` 1 | Done: the owner's decision, 2026-12-27, ahead of S5 and S6 |
 
 Findings go where the repository keeps them: hardware and timing into
 `docs/hw/display.md`, VMM and VDD behaviour into `docs/ddi/runtime.md`
@@ -752,11 +810,11 @@ Ranked by what they would cost:
 2. **Direct stores into Windows' page tables.** The driver does this
    today for one bit (`LfbWC`); here it changes frames, 60 times a
    second it clears bits. If VMM rewrites or reads these entries at a
-   time the plan does not know (S0 looks for it; the tick's check of
+   time the plan does not know (S0 saw none; the tick's check of
    the visible range finds it afterwards) the shadow is switched off
    for the session.
-3. **Old content after a switch to the background**, if no call
-   precedes the VDD's save: a stop at S0, not a risk carried.
+3. **Old content after a switch to the background**: function 39
+   precedes the VDD's save (S0), phase `a` checks it.
 4. **The VBIOS or a second mapping writing under the shadow** without
    the driver seeing it (the INT 10h chain not seeing an extender's
    call, a mapping the hook misses): wrong pixels, no crash. Phases `b`,
@@ -773,29 +831,33 @@ Ranked by what they would cost:
 8. **The VM's figures mislead** for cost (every port access and every
    uncached byte is QEMU's there): cost is judged on the test PC only.
 
-Open, to be answered by S0 or by the owner:
+Open after S0:
 
-- Whether rule 6 allows the driver's copy into VRAM from 0 on the DOS
-  program's behalf (3.3). The owner's.
-- One page directory for all VMs; CR4.PGE; whether a repeated
-  `_MapPhysToLinear` rewrites PTEs (3.1, 3.6).
-- BAR1 as the card view in a DOS box (3.3).
-- What precedes the VDD's save (section 7).
-- `Hook_V86_Int_Chain` and an extender's INT 10h; `Hook_Device_Service`
-  on `_MapPhysToLinear`; `_CopyPageTable`; where `_PageAllocate` may be
-  called (3.2, 3.4, 8.1, 8.3).
-- The bank register of the protected-mode interface (8.2); the
-  registers that hold a VBE mode's pitch and height (section 5).
-- The grain of a global time-out in a full-screen DOS box (section 5);
-  whether a time-out's callback can interrupt the trap handler.
-- The window's read speed, `INVLPG`'s cost, `rep movsd` through BAR1
-  (section 12).
-- The check of the card view at arming (section 11).
+- Duke Nukem 3D at 800x600 copies all 118 pages at every flip: it draws
+  the whole page. In the VM, standing still, it runs at 60 flips a
+  second with the shadow and without it. The gain has to be looked for
+  in front of a mirror and on the test PC.
+- After a DOS box is terminated on the display, the next one can hang
+  Windows inside the video BIOS. It does so with `ShadowLfb` 0 too.
+- `Hook_Device_Service` on `_MapPhysToLinear` (8.3).
+- What a clearing mode set leaves on the card (3.4): S2 reads one word a
+  page at function 47. The zeroing does not depend on it.
+- Whether the program runs between the VBIOS's end and the first function
+  47, and when the second comes (3.4). S2 counts the pages that rule 4
+  leaves out.
+- Whether anything but the CPU changes the accessed bits of these
+  entries. Rule 3 is there because it is not known.
+- Whether a time-out's callback can interrupt the trap handler: not seen
+  in 2584 time-outs beside 3868 flips. The busy flag stays.
+- Everything S0 found, on the test PC: S0 ran in the VM only.
 - Which other DOS games (13.4), and the default after S6. The owner's.
+- Whether a DirectDraw program in the background comes back right after
+  the zeroing (3.4), and whether 8 MB is the right limit. The owner
+  has not judged either yet.
 
 ## 16. Rollback
 
-`ShadowLfb` 0 (the default; `SHADOW0.REG`, or `tools/vm/nvreg.sh
+`ShadowLfb` 0 (`SHADOW0.REG`, or `tools/vm/nvreg.sh
 ShadowLfb 0`): at the next MODE_SET nothing of this plan runs, and
 without a restart of the VxD the hooks of section 8 stay installed and
 pass everything through. In the source: one call from `flip_commit` and

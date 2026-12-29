@@ -88,7 +88,7 @@ static const char *judged_here[] = { "basic/clear ", "basic/clear-scissor ", "re
                                      "tex4/units ", "tex4/state ", "tex4/feedback ", "tex4/attrib glPop",
                                      "tex4/texmat GL_", "tex4/list the list compiled",
                                      "tex4/immediate glMultiTexCoord",
-                                     /* paletted textures' (docs/plans/paletted.md S7, S8): the tables, the queries,
+                                     /* paletted textures' (docs/history/plans/paletted.md S7, S8): the tables, the queries,
                                       * the errors, lists and the shared table's enable (the pictures not) */
                                      "paltex/get ", "paltex/errors ", "paltex/lists ", "shpal/state " };
 

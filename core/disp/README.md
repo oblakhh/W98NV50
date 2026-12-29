@@ -43,7 +43,7 @@ the engine before the VBIOS's mode set for a DOS box.
 
 The registry and SYSTEM.INI switches that reach this code: `NativeDisplay`
 and `DisplayRelease` (nv50.drv, SYSTEM.INI `[display]`), the display
-policy's settings (`primary`, `secondary`, `scale1`, `scale2`),
+policy's settings (`primary`, `secondary`, `scale1`, `scale2`, `scale3`),
 `DosSecond`, `DispTest`, `DispFallback`, `RescanTest` (the VxD's key,
 `vxd/design.md` "Registry switches").
 
@@ -89,7 +89,13 @@ policy's settings (`primary`, `secondary`, `scale1`, `scale2`),
     back after the next release,
   - the second screen in a DOS box (`test_dos_prepare`): the fold, the
     dark setting, the release that does it itself, a release that finds
-    the display released, the VBIOS there first.
+    the display released, the VBIOS there first,
+  - the boards' sockets (`test_board`): the DCB and the connector table of
+    the 9800 GT, the GTS 250, the 8800 GT, the XFX GTS 250 and a
+    reference 9800 GT put into the ROM's tables, one, two and three
+    screens on every port with every port as the primary, the second
+    screen, each port's own scaling, the blind port at takeover, a
+    screen found beside it later, the sockets' names.
 - `core/tests/test_cursor.c`: the shape conversion (mono and colour
   shapes, the 64x64 layout, every verdict), the cursor channel's
   init/fini sequence and order, the position writes with negative values,

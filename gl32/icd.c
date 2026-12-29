@@ -1082,6 +1082,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
                 GetCurrentProcessId(), sw_off ? "; GlOff: no pixel formats" : "", sw_log ? "; GlLog" : "",
                 sw_clamp ? "; GlClampSpec: GL_CLAMP to GL 1.1's letter" : "",
                 sw_ms ? "" : "; GlMsFormats 0: the formats without samples only", units);
+        glv_game();
     } else if (reason == DLL_PROCESS_DETACH) {
         /* FreeLibrary: everything is given back here. A process that
          * exits is cleaned up by the VxD (CHAN_OWN, BO_OWN): its other

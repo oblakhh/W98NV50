@@ -483,8 +483,7 @@ section (search for `W0 0040008c`, `W0 00001704`, `W0 0000250c`).
 
 ## Known gaps
 
-Limitations of the core as it is. The open points about them are in
-`docs/open-points.md`.
+Limitations of the core as it is.
 
 - **A channel whose work never ends** is torn down 10 s after its
   CHAN_DESTROY. If PGRAPH still runs its work then, the next channel's
@@ -519,8 +518,6 @@ citation (candidates for the rnndb snapshot, `docs/hw/registers.md`):
 - Whether the card invalidates PFIFO's TLB on a channel switch (nouveau
   never flushes VM engine 5). The core's extra flush is harmless if it
   does.
-- What REF_CNT's wait for idle at every kick costs against the 3D
-  QUERY_GET fence for 2D copies: not measured on the card.
 - Where the fast GDI path's per-operation cost (about 18-20 us of CPU
   time per back-to-back small fill) goes: the kick, the BAR1 writes or the
   GPU (`docs/hw/2d.md`).

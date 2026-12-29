@@ -148,10 +148,11 @@ txt LICENSE                 LICENSE.TXT
 txt drv16/LICENSE.vmdisp9x  VMDISP9X.TXT
 txt drv16/LICENSE.boxv9x    BOXV9X.TXT
 txt core/LICENSE.nouveau    NOUVEAU.TXT
+# KIT_STAMPED: the only changes are those of .github/stamp.sh (build.yaml)
 {
   printf '%s %s, built %s\n' "$NAME" "$VER" "$(date '+%Y-%m-%d %H:%M')"
   printf 'commit %s%s\n' "$(git rev-parse --short=8 HEAD 2>/dev/null || echo unknown)" \
-    "$(git diff --quiet HEAD -- 2>/dev/null || echo ' (with uncommitted changes)')"
+    "$([ -n "${KIT_STAMPED:-}" ] || git diff --quiet HEAD -- 2>/dev/null || echo ' (with uncommitted changes)')"
 } | sed 's/$/\r/' > "$K/VERSION.TXT"
 
 # 8.3 names in capitals only (a CD-R, a FAT stick and the DOS prompt keep them)

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /* test_gl_pal.c - 8-bit paletted textures on the host (pal.c;
- * docs/plans/paletted.md S7, S8, the points G1-G12):
+ * docs/history/plans/paletted.md S7, S8, the points G1-G12):
  *   - the switch: without GL_OPT_PAL (gl32's PalTextures 0) neither row
  *     is in force, also under GL_OPT_EXT_TEST: no entry, the index
  *     formats, the enable and the level parameter refused; with it a

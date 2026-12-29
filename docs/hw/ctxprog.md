@@ -331,8 +331,7 @@ checked against ref/linux 5b0764a53235:
    `upper_32_bits(start)`. That is what both `g84.c` and `fifo/nv50.c` write.
    The core writes it the same way and the card accepts it (4 channels
    switching PGRAPH contexts for 2 minutes, 1138 re-creates in an hour,
-   2026-11-01, `docs/hw/bringup.md` simgpu finding 1). Not compared with a
-   dump of nouveau's own engine block.
+   2026-11-01, `docs/hw/bringup.md` simgpu finding 1).
 
 The core does the same: it allocates the context's size rounded up to
 4 KiB, 4 KiB-aligned and contiguous, in instance memory (rule 6: like
@@ -428,8 +427,7 @@ channel, 0x400784 the channel used for context memory access.
 
 ## Verified on the card
 
-Each check was planned before the card was available and done on it on
-2026-11-01:
+Checked on 2026-11-01:
 
 1. **PMC_BOOT_0**: chipset field 0x92 for the G92b (`092a80a2`, and nouveau
    has a single `nv92_chipset` entry for 0x92). `docs/hw/gts250.md`.

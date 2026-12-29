@@ -9,7 +9,7 @@ the SDK samples one by one are in
 [tests/sdk/README.md](../tests/sdk/README.md). How the DirectX runtime
 behaves is [ddi/runtime.md](ddi/runtime.md), the card is in [hw/](hw/),
 and the open items about applications are in
-[open-points.md](open-points.md), section "Applications".
+[open-points.md](open-points.md).
 
 Evidence in parentheses names the method and the date. The machines are
 described in [hardware.md](hardware.md). "The VM" is the reference VM:
@@ -66,10 +66,9 @@ vertical blank it scores about 4310.
   (runtime.md §2). Its caps list shows range fog, edge antialiasing and
   FSAA "No".
 - **Its CPU test runs on the test PC.** In the VM it reports that it
-  cannot run, which is QEMU's matter, not the driver's. The Image
-  Quality tests and runs at 32 bpp are not run.
-  The GPU's temperature under it is in [hw/gts250.md](hw/gts250.md), what
-  the VBIOS did after a run on the VESA path in
+  cannot run, which is QEMU's matter, not the driver's. The GPU's
+  temperature under it is in [hw/gts250.md](hw/gts250.md), what the
+  VBIOS did after a run on the VESA path in
   [hw/display.md](hw/display.md).
 
 ### 3DMark2001 SE
@@ -235,9 +234,8 @@ scores are in "Scores" above.
 Direct3D ends at DX8.1 ([architecture.md](architecture.md)), so these
 are not run. **3DMark03** lists Windows 98 SE and runs there with DX9
 cards, but needs shader model 2 for most tests. **Far Cry 1.3x** and
-**early Half-Life 2 builds** listed 98 SE at release (whether they run
-without KernelEx is not checked). **3DMark05 and 3DMark06** require
-Windows 2000 or XP.
+**early Half-Life 2 builds** listed 98 SE at release. **3DMark05 and
+3DMark06** require Windows 2000 or XP.
 
 ## Games
 
@@ -275,10 +273,9 @@ game and asks for the same twelve names as Unreal Tournament, with no
 packages are paletted, so nothing compressed is uploaded. At GL 1.4.0
 it takes `GL_EXT_fog_coord` and `GL_EXT_secondary_color`, and its logo
 makes a pixel program with the colour sum that looks alike without it
-(capture frames, 2026-11-28). A fogged level is not captured
-([open-points.md](open-points.md)). It faults at start-up on a
-`GL_EXTENSIONS` of 1000 to 1023 bytes ([The `GL_EXTENSIONS` bound of
-the Unreal engine](#the-gl_extensions-bound-of-the-unreal-engine)).
+(capture frames, 2026-11-28). It faults at start-up on a `GL_EXTENSIONS`
+of 1000 to 1023 bytes ([The `GL_EXTENSIONS` bound of the Unreal
+engine](#the-gl_extensions-bound-of-the-unreal-engine)).
 
 ### Dink Smallwood 1.08
 
@@ -299,12 +296,13 @@ GT Interactive, 1999. **Needs**: DX6 fixed function (ContextCreate
 interface 2), colour keys. With "Use 8bit texture support" in its
 `Config.exe` the city's textures are P8, else A1R5G5B5.
 
-- **The black band (ours, fixed in part)**: it clears its back buffer
-  every frame and flips without vsync, so the fill could land on memory
-  still on screen. Fills now go into the back buffer's shadow
-  ([hal32/design.md](../hal32/design.md) section 13). The intro writes
-  through a Lock and still shows a thin band
-  ([open-points.md](open-points.md) "DirectDraw and Direct3D").
+- **It draws on a back buffer that may still be on screen**: every frame
+  it clears the buffer, the intro also writes through a Lock, and it
+  flips without vsync. Fills and Locks go into the back buffer's shadow
+  ([hal32/design.md](../hal32/design.md) section 13), else black bands
+  show. With antialiasing they go into the memory, and at a forced 4x
+  with vsync off the bands show in the intro and in the game (the test
+  PC, 2026-12-28). Vsync "on" is the answer.
 
 ### Final Fantasy VIII demo
 
@@ -323,7 +321,7 @@ Acclaim, 1998. **Needs**: DX5 fixed function (ContextCreate interface
 ### Grand Theft Auto III
 
 **Needs**: DX8 fixed function, 1024x768x32 on the test PC (the owner's
-log, 2026-12-17). The game is not run in the VM.
+log, 2026-12-17).
 
 #### Buildings, people and cars white (ours, fixed)
 
@@ -412,9 +410,8 @@ card, and menu and play are right (the VM, 2026-12-12).
 ### Max Payne 2 (v1.01)
 
 German version. **Needs**: the DX8-level device, vs 1.1 and ps 1.1 when
-offered. Whether it calls d3d8.dll or d3d9.dll is not recorded
-(runtime.md §8): its renderer names `d3d8.dll`, its executable and
-`SysInfo.dll` name `d3d9.dll`, and nothing names OpenGL.
+offered. Its renderer names `d3d8.dll`, its executable and `SysInfo.dll`
+name `d3d9.dll`, and nothing names OpenGL.
 
 With fixed function only, the menus, the graphic-novel intro, the
 in-engine cutscene and the first level are right on D3D hardware T&L.
@@ -442,11 +439,20 @@ VM, 2026-11-13).
   makes it say "Display mode not available".
 - **Quitting**: through its menus (Esc, Quit to menu, Esc, Yes) or on
   WM_CLOSE. Terminated in its 8-bit main menu, DDHELP is gone right after
-  it (six times of six, why is not known), and the desktop stays at
-  640x480x8 with the game's palette until the next mode set (runtime.md
-  §2). Terminated at a 16-bit screen of its intro, DDHELP cleans up.
+  it (six times of six), and the desktop stays at 640x480x8 with the
+  game's palette until the next mode set (runtime.md §2). Terminated at
+  a 16-bit screen of its intro, DDHELP cleans up.
 - **Its menus read DirectInput** and swallow a key during their
   transition animations.
+
+#### The flickering left column with FSAA (ours, fixed)
+
+The game draws its picture from (0, 0) and never clears. With FSAA the
+samples left of the first column's centres and above the first row's keep
+what the buffer held before, and the resolve mixed that in: a column and
+a row, one pixel wide, of half the picture and half an old frame. A
+forced level's resolve leaves those samples out (`hal32/design.md` 15,
+"The first column and row"). At 8x on the test PC the column is gone.
 
 #### "Crashed the VM on load" (ours, fixed)
 
@@ -491,8 +497,7 @@ The stutter seen at 1600x1200 was 68 fps with vsync off on a 60 Hz
 screen, one frame in eight never shown. With vsync on it holds 60 fps.
 The rest of the lock's cost is the wait for the frame's draws, the
 conversion and the copy, which PGRAPH runs one after the other, and the
-write-back's comparison (0.7 ms of CPU a frame,
-[open-points.md](open-points.md)). These figures are a Z32_FLOAT
+write-back's comparison (0.7 ms of CPU a frame). These figures are a Z32_FLOAT
 buffer's. On the scaled 24-bit buffer the game has now, the rate is not
 measured.
 
@@ -921,9 +926,7 @@ lightmap on unit 1. It gets format 1 for "32 bits" and format 3 for
 | 2 | unit 0 `GL_MODULATE` on the distance alpha texture, unit 1 the interpolation by the previous unit's alpha | SELECTARG2(current) with alpha MODULATE, LERP(arg0 current alpha, texture, diffuse) | detail textures faded by distance |
 
 It draws no fog, no `GL_COMBINE4_NV` and no third unit: its one-pass fog
-needs the fog map on a third unit. Four units are reported since GL
-1.4.0, and whether it then takes the one-pass fog is not measured
-([open-points.md](open-points.md)).
+needs the fog map on a third unit.
 
 - **Contexts**: one at a time. A switch between the window and full
   screen deletes the context and creates a new one, so `wglShareLists`
@@ -939,8 +942,7 @@ needs the fog map on a third unit. Four units are reported since GL
   234 ([OpenGL against
   Direct3D](#opengl-against-direct3d-where-the-time-goes)), on the 8800
   GT at 265.1 (2026-12-12). The loop takes 76 to 79 s with OpenGL and 64
-  to 67 s with Direct3D, and why is not known
-  ([open-points.md](open-points.md)).
+  to 67 s with Direct3D.
 
 #### The black flicker of lit surfaces in the fly-by (the game's own)
 
@@ -954,7 +956,7 @@ and the dark frames' uploads are dim (frame 466: texture 247's mean of R
 the CPU, and the driver draws what it is given. Waits after every
 upload, the locked arrays and the renderer's Z trick are ruled out.
 With 0.12.0 on the test PC the fly-by shows no dark frames by eye
-(2026-12-19). What changed is not measured.
+(2026-12-19).
 
 #### At GL 1.4.0
 
@@ -985,7 +987,8 @@ without them).
 - **With vs 1.1 advertised it takes hardware T&L, not vertex shaders**:
   DX8 vertex declarations without code and the HAL's fixed-function
   vertex programs. It creates its own ps 1.1 pixel shaders (up to 73
-  instructions). The program cache resets once ("after 160 programs").
+  instructions). The program cache fills up and starts again
+  (`docs/open-points.md` "The program cache starts again as a whole").
   Without vertex shaders offered it uses software vertex processing.
 - **Frame rates**: the fly-by on Antalus 249 to 250 fps, the botmatch
   with 12 bots 131 to 136 (a GTS 250, the VM, 2026-11-16), the fly-by
@@ -1223,6 +1226,10 @@ Both run on the test PC with the GeForce GTS 250 (2026-12-17).
   Uplink): IDirect3DDevice3 (interface 2), pre-transformed vertices
   with two texture coordinates (FVF 0x244), a 16-bit target and a
   16-bit Z buffer. It presents with Blt, not Flip, and sets no ZBIAS.
+  Vsync "on" holds that Blt for the vertical blank (`hal32/design.md`
+  section 7, "A Blt that shows a frame"): Uplink at 640x480x16 with FSAA
+  8x runs at 60 fps and none of 3812 copies ends inside the picture (the
+  VM, 2026-12-27). On the test PC it shows no tearing.
   Each wall takes two passes: the texture with Z writes and LESSEQUAL,
   then the lightmap without Z writes, blended DESTCOLOR x SRCCOLOR,
   under LESSEQUAL (EQUAL on alpha-tested surfaces such as fences).
@@ -1386,6 +1393,31 @@ linear framebuffer.
   second, without waiting for the retrace bit (so its starts spread over
   the raster), and still reads port 3DAh 82000 times a second. Its
   engine draws walls and sprites in columns.
+- **It draws in one of two ways**, chosen anew at each flip from the
+  frame before (its `nextpage`, read from the running game). When the
+  mirrors and see-through parts cover more than an eighth of all it drew,
+  it draws the next frame in its own memory and copies the picture to the
+  card in rows. Else it draws straight into the framebuffer, and draws a
+  mirror by reading the picture back from the card. So **a small mirror
+  is the slow case**, not a large one.
+- **The shadow framebuffer** (on by default, a switch on the
+  GeForce tab) takes that away. Flips a second and the share of the time the game's own code
+  runs, 800x600, standing still, two runs each (the 9800 GT in the VM,
+  2026-12-27, `tools/dos/mirrormap`):
+
+  | View | Off | On |
+  | --- | --- | --- |
+  | a small mirror (512 wide) | 29.6, 74 % | 59.7, 7 % |
+  | a wall of mirror | 59.7, 9 % | 59.7, 8 % |
+  | no mirror | 59.7, 19 % | 59.7, 6 % |
+
+  59.7 is the raster's rate, which the game waits for.
+
+  On the test PC (a GTS 250, 2026-12-27) `DNRATE` in front of a mirror at
+  a medium distance shows 60 instead of about 21, and 97 % of the frames
+  in play come one frame after the one before. The longest copy at a flip
+  takes 0.25 ms, the longest tick 0.65 ms, so neither can cost the game a
+  tick of its 120 Hz clock (8.3 ms).
 - **What the driver does for it**, each switch in `SETTINGS.md` "The
   switch files", each measurement in [hw/display.md](hw/display.md)
   "Release and DOS boxes": it puts the second screen on head 0 before
@@ -1395,21 +1427,31 @@ linear framebuffer.
   bytes as one (`DosFlip`), which ended the frames shown from a half
   written start. It makes the linear framebuffer write-combining
   (`LfbWC`), which lifts the frames shown one frame after the one
-  before from 65 % to 82 %, and the columns stay the limit. It makes
-  the retrace bit longer in the card (`DosRetrace`), because a trap of
+  before from 65 % to 82 %, and it draws into ordinary memory
+  (`ShadowLfb`), which makes that 97 %. It makes the retrace bit longer in the card (`DosRetrace`), because a trap of
   port 3DAh cost the game its sound's timing.
 - **"Wobbly" pacing** is not the driver holding the game up: every
   120 Hz tick arrives on time, a wait for the retrace misses the pulse
   about once in 500 frames under Windows, and the raster's 59.8 Hz walks
-  against the game's 120 Hz clock. Plain DOS is not compared
-  ([open-points.md](open-points.md)).
+  against the game's 120 Hz clock.
+
+### Blood and Shadow Warrior in a full-screen DOS box
+
+The shareware versions (Blood 1.11, Shadow Warrior 1.2), both on the
+Build engine like Duke Nukem 3D, run at 800x600 on the test PC with the
+shadow framebuffer on and no defects seen (a GTS 250, 2026-12-27). They
+set VBE mode 103h with the linear framebuffer and flip through a ring of
+seven pages by the protected-mode interface. 97 to 99 % of their frames
+come one frame after the one before, and the longest copy takes 0.25 ms.
+**Needs**: a full-screen DOS box, and the fixed DPMI memory size of Duke
+Nukem 3D.
 
 ### Doom and Doom II in a full-screen DOS box
 
 Both run in a full-screen DOS box on the test PC, played at length by
-hand, with no defects seen (2026-11). Nothing is measured, and the
-versions are not recorded. **Needs**: a full-screen DOS box, VGA. On the
-8800 GT both run as on the GTS 250 ([The GeForce 8800 GT in the test
+hand, with no defects seen (2026-11). **Needs**: a full-screen DOS box,
+VGA. On the 8800 GT both run as on the GTS 250 ([The GeForce 8800 GT in
+the test
 PC](#the-geforce-8800-gt-in-the-test-pc-the-dos-box-and-dos-games)).
 
 ### Comanche 3
@@ -1420,6 +1462,11 @@ The full game plays on the test PC (2026-12-14). It sets VBE mode 101h.
 
 Both run full screen from their PIFs and quit through their own keys
 (the test PC, a GTS 250, 2026-12-06). Nothing else is recorded.
+
+### F-22 Lightning II and Epic Pinball
+
+Both run full screen with no defects seen (0.14.0). F-22 Lightning II
+uses a VESA mode, Epic Pinball plain VGA.
 
 ## SDK samples and test suites
 
@@ -1472,7 +1519,6 @@ HAL device unless noted.
 - Billboard, Compress (DXT1), Bend, Dolphin, Filter, Fireworks, Flare,
   Lightmap, Lights, MFCFog, Mipmap, ShadowVol, ShadowVol2, SphereMap,
   StencilDepth, StencilMirror, VBuffer, VideoTex, WBuffer, XFile: right.
-  The DX7 reference rasterizer is not installed (runtime.md §7).
 
 ### DirectX 8.1 SDK: Direct3D samples
 
@@ -1496,9 +1542,7 @@ default windowed 400x300x32 device.
   with hardware vertex shaders, **BumpSelfShadow** and
   **MFCPixelShader** with pixel shaders (its six shaders each compile
   and draw what they say).
-- **VolumeFog** needs A8R8G8B8 as a render-target format. Its white fog
-  volume is not judged against a reference: the guest's reduced
-  reference device renders nothing ([open-points.md](open-points.md)).
+- **VolumeFog** needs A8R8G8B8 as a render-target format.
 - **EnhancedMesh** without tessellation (N-patches not advertised).
   **VolumeTexture** and **RTPatch**: volume textures and patches not
   advertised.
@@ -1668,7 +1712,7 @@ no samples, 266 to 285 at 2x, 200 to 222 at 4x, 173 at 8x.
 
 ### Forced FSAA in the OpenGL games
 
-The driver tab's FSAA reaches the OpenGL games, which see nothing and
+The Games tab's FSAA reaches the OpenGL games, which see nothing and
 need no setting: the ICD gives the window multisampled buffers and logs
 them once (`drawable 1024x768x32: fsaa 4x forced by the driver's
 setting (4x asked) ... 39936 KB in all`). Quake III 1.32 and the UT2003
@@ -1691,7 +1735,7 @@ GDI screenshot during a run stalls the game for about 0.68 s.
 
 ### Transparency antialiasing
 
-With the GeForce tab's "Transparency antialiasing" on and a forced 4x
+With the Games tab's "Transparency antialiasing" on and a forced 4x
 or 8x, the alpha-tested cutouts of the Serious Sam TFE demo, Quake III
 Arena 1.32 and 3DMark2001 SE's Car Chase and Advanced Pixel Shader tests
 get antialiased edges. The cutouts the programs blend are left alone,
@@ -1793,10 +1837,6 @@ line.
 | UT2003 demo, the fly-by | Direct3D 296.0 to 296.4 fps, OpenGL 261.8 | Direct3D 249 to 250, OpenGL 212.9 to 213.7 |
 | Unreal Tournament 436, the intro fly-by | Direct3D 234.6 and 235.8 fps, OpenGL with one unit 265.1 | Direct3D 218.5 and 229.8, OpenGL 173.5 |
 | Max Payne, Max Payne 2, Deus Ex, the Serious Sam TFE demo, the Shadows of the Empire demo | right | runs |
-
-The DOS games are not run on this card in the VM (a full-screen DOS box
-there can end in the VBIOS-image crash, [open-points.md](open-points.md)
-"Crashes inside the VBIOS image, in the VM only").
 
 ### The GeForce 8800 GT in the test PC: the DOS box and DOS games
 

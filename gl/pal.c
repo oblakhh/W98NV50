@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * pal.c - 8-bit paletted textures: GL_EXT_paletted_texture and
- * GL_EXT_shared_texture_palette (docs/plans/paletted.md 3.3, the points
+ * GL_EXT_shared_texture_palette (docs/history/plans/paletted.md 3.3, the points
  * G1-G12 of its results; gl/design.md 5 "Paletted textures").
  *
  * Tables. Every texture object has a colour table (its `pal`, NULL while

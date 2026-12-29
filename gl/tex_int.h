@@ -206,7 +206,7 @@ static __inline void gl_tex_genmip_wrote(struct gl_texobj *t, u32 fc, u32 l)
  * and the largest level it keeps (1024 texels) */
 extern u32 gl_genmip_path, gl_genmip_fp_min, gl_genmip_keep_max;
 
-/* GL_EXT_paletted_texture's images (pal.c; docs/plans/paletted.md 3.3):
+/* GL_EXT_paletted_texture's images (pal.c; docs/history/plans/paletted.md 3.3):
  * is `internal` one of GL_COLOR_INDEX1..16_EXT; the data an index level
  * takes (GL_COLOR_INDEX of an integer type: 1, or 0 with the error, G4);
  * a level defined with an index format gets its index buffer (0, or 1

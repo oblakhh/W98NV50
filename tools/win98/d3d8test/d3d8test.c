@@ -3905,7 +3905,7 @@ static BOOL g_only_p8;                  /* "d3d8test p8" / "palprobe": the devic
 /* ------------------------------------------------------------ P8 */
 
 /*
- * D3DFMT_P8 textures (docs/plans/paletted.md 4.3): the format's caps, Wine's
+ * D3DFMT_P8 textures (docs/history/plans/paletted.md 4.3): the format's caps, Wine's
  * p8_texture_test as a scene (two 1x1 textures under palettes 0 and 1,
  * SetCurrentTexturePalette between the draws, a palette switch for the same
  * texture, the alpha palette blended), SetPaletteEntries with alpha entries
@@ -4502,7 +4502,8 @@ out:
  * ms of Clear + Present to settle, then the Presents in 2 s against the
  * refresh measured on the display's line counter: a held case at refresh / n
  * within 4 % and 2 frames, one that is not held at least at 1.5 x
- * refresh. */
+ * refresh. In full screen the runtime shows the COPY swap effects' frames
+ * with Flip too, so they follow the same rules. */
 
 static HANDLE g_vxd = INVALID_HANDLE_VALUE;
 static struct nv50_settings g_saved;
@@ -4584,24 +4585,30 @@ struct pcase {
     DWORD vsync, div, interval;
     DWORD n;                            /* refreshes a Present, 0 = not held */
     const char *what;
+    DWORD swap;                         /* the swap effect, 0 = FLIP */
 };
 
 static const struct pcase pcases[] = {
-    { NV50_VSYNC_APP, 1, D3DPRESENT_INTERVAL_ONE, 1, "application, interval ONE" },
-    { NV50_VSYNC_APP, 1, D3DPRESENT_INTERVAL_DEFAULT, 1, "application, interval DEFAULT" },
-    { NV50_VSYNC_APP, 1, D3DPRESENT_INTERVAL_IMMEDIATE, 0, "application, interval IMMEDIATE: not held" },
-    { NV50_VSYNC_APP, 1, D3DPRESENT_INTERVAL_TWO, 2, "application, interval TWO" },
-    { NV50_VSYNC_APP, 1, D3DPRESENT_INTERVAL_THREE, 3, "application, interval THREE" },
-    { NV50_VSYNC_APP, 1, D3DPRESENT_INTERVAL_FOUR, 4, "application, interval FOUR" },
-    { NV50_VSYNC_ON, 1, D3DPRESENT_INTERVAL_IMMEDIATE, 1, "vsync on: IMMEDIATE waits" },
-    { NV50_VSYNC_ON, 1, D3DPRESENT_INTERVAL_TWO, 1, "vsync on: TWO ignored" },
-    { NV50_VSYNC_OFF, 1, D3DPRESENT_INTERVAL_ONE, 0, "vsync off: ONE not held" },
-    { NV50_VSYNC_OFF, 1, D3DPRESENT_INTERVAL_THREE, 0, "vsync off: THREE ignored" },
-    { NV50_VSYNC_APP, 2, D3DPRESENT_INTERVAL_ONE, 2, "frame limit 1/2" },
-    { NV50_VSYNC_APP, 2, D3DPRESENT_INTERVAL_IMMEDIATE, 2, "frame limit 1/2 with IMMEDIATE: still 1/2" },
-    { NV50_VSYNC_APP, 3, D3DPRESENT_INTERVAL_TWO, 3, "frame limit 1/3 over TWO: the larger, 3" },
-    { NV50_VSYNC_APP, 2, D3DPRESENT_INTERVAL_FOUR, 4, "frame limit 1/2 under FOUR: the larger, 4" },
-    { NV50_VSYNC_OFF, 4, D3DPRESENT_INTERVAL_ONE, 4, "vsync off, frame limit 1/4" },
+    { NV50_VSYNC_APP, 1, D3DPRESENT_INTERVAL_ONE, 1, "application, interval ONE", 0 },
+    { NV50_VSYNC_APP, 1, D3DPRESENT_INTERVAL_DEFAULT, 1, "application, interval DEFAULT", 0 },
+    { NV50_VSYNC_APP, 1, D3DPRESENT_INTERVAL_IMMEDIATE, 0, "application, interval IMMEDIATE: not held", 0 },
+    { NV50_VSYNC_APP, 1, D3DPRESENT_INTERVAL_TWO, 2, "application, interval TWO", 0 },
+    { NV50_VSYNC_APP, 1, D3DPRESENT_INTERVAL_THREE, 3, "application, interval THREE", 0 },
+    { NV50_VSYNC_APP, 1, D3DPRESENT_INTERVAL_FOUR, 4, "application, interval FOUR", 0 },
+    { NV50_VSYNC_ON, 1, D3DPRESENT_INTERVAL_IMMEDIATE, 1, "vsync on: IMMEDIATE waits", 0 },
+    { NV50_VSYNC_ON, 1, D3DPRESENT_INTERVAL_TWO, 1, "vsync on: TWO ignored", 0 },
+    { NV50_VSYNC_OFF, 1, D3DPRESENT_INTERVAL_ONE, 0, "vsync off: ONE not held", 0 },
+    { NV50_VSYNC_OFF, 1, D3DPRESENT_INTERVAL_THREE, 0, "vsync off: THREE ignored", 0 },
+    { NV50_VSYNC_APP, 2, D3DPRESENT_INTERVAL_ONE, 2, "frame limit 1/2", 0 },
+    { NV50_VSYNC_APP, 2, D3DPRESENT_INTERVAL_IMMEDIATE, 2, "frame limit 1/2 with IMMEDIATE: still 1/2", 0 },
+    { NV50_VSYNC_APP, 3, D3DPRESENT_INTERVAL_TWO, 3, "frame limit 1/3 over TWO: the larger, 3", 0 },
+    { NV50_VSYNC_APP, 2, D3DPRESENT_INTERVAL_FOUR, 4, "frame limit 1/2 under FOUR: the larger, 4", 0 },
+    { NV50_VSYNC_OFF, 4, D3DPRESENT_INTERVAL_ONE, 4, "vsync off, frame limit 1/4", 0 },
+    { NV50_VSYNC_APP, 1, D3DPRESENT_INTERVAL_DEFAULT, 1, "application, COPY", D3DSWAPEFFECT_COPY },
+    { NV50_VSYNC_APP, 1, D3DPRESENT_INTERVAL_DEFAULT, 1, "application, COPY_VSYNC", D3DSWAPEFFECT_COPY_VSYNC },
+    { NV50_VSYNC_ON, 1, D3DPRESENT_INTERVAL_DEFAULT, 1, "vsync on, COPY", D3DSWAPEFFECT_COPY },
+    { NV50_VSYNC_ON, 1, D3DPRESENT_INTERVAL_DEFAULT, 1, "vsync on, COPY_VSYNC", D3DSWAPEFFECT_COPY_VSYNC },
+    { NV50_VSYNC_ON, 2, D3DPRESENT_INTERVAL_DEFAULT, 2, "vsync on, frame limit 1/2: COPY", D3DSWAPEFFECT_COPY },
 };
 
 static void present_tests(void)
@@ -4682,6 +4689,7 @@ static void present_tests(void)
             continue;
         }
         pp.FullScreen_PresentationInterval = c->interval;
+        pp.SwapEffect = c->swap ? (D3DSWAPEFFECT)c->swap : D3DSWAPEFFECT_FLIP;
         hr = IDirect3DDevice8_Reset(dev, &pp);
         if (FAILED(hr)) {
             check(FALSE, "present %s: Reset with interval %08lx (%08lx)", c->what, c->interval, hr);
@@ -5251,7 +5259,7 @@ static void video_tests(void)
 }
 
 /* ------------------------------------------------------------ stale
- * Grand Theft Auto III before its menu (docs/open-points.md): a new
+ * Grand Theft Auto III before its menu: a new
  * full-screen flip chain shows buffers the program has not drawn yet
  * (hal32/design.md 7, "A new flip chain is black"). A first device at 1024x768
  * clears every buffer of its chain magenta and presents it, then goes.
@@ -5437,7 +5445,7 @@ static void stale_tests(void)
 
 
 /* ------------------------------------------------------------ exit
- * docs/open-points.md (the UT2003 demo's Direct3D exit, 2026-11-18): a
+ * The UT2003 demo's Direct3D exit (hal32/design.md 13, 2026-11-18): a
  * full-screen device in the desktop's own mode (no mode set at the end,
  * which would repaint the whole screen), one back buffer, FLIP. After an
  * odd number of Presents the back buffer is GDI's screen memory; the
@@ -5991,6 +5999,63 @@ static void fsaa_edges(IDirect3DDevice8 *dev, const char *what, int w, int h, in
             FE_N * FE_N, row, col, bx, by, got0);
 }
 
+/* A picture drawn from (0, 0) without a Clear on a forced level
+ * (hal32/design.md 15, "The first column and row"): every sample of the
+ * back buffer another colour each frame, then a pre-transformed quad
+ * from (0, 0) to (w, h), which covers every pixel's centre. Every pixel
+ * of the target's edges must be the quad's. */
+static void fsaa_corner(IDirect3DDevice8 *dev, const char *what, int w, int h, D3DFORMAT fmt)
+{
+    static const DWORD stale[4] = { 0x00FF0000, 0x000000FF, 0x00FFFFFF, 0x00000000 };
+    IDirect3DSurface8 *back = NULL;
+    D3DLOCKED_RECT lr;
+    int k, i, x, y, off[4] = { 0, 0, 0, 0 };
+    DWORD seen = 0;
+    for (k = 0; k < 4; k++) {
+        TLV r[4];
+        float a, b;
+        int pass;
+        if (FAILED(IDirect3DDevice8_BeginScene(dev))) return;
+        IDirect3DDevice8_SetRenderState(dev, D3DRS_ZENABLE, FALSE);
+        IDirect3DDevice8_SetRenderState(dev, D3DRS_CULLMODE, D3DCULL_NONE);
+        IDirect3DDevice8_SetVertexShader(dev, TLV_FVF);
+        for (pass = 0; pass < 2; pass++) {
+            DWORD c = pass ? 0x0000FF00 : stale[k];
+            a = pass ? 0.0f : -0.5f;
+            b = pass ? 0.0f : 0.5f;
+            r[0] = tv(a, a, c); r[1] = tv((float)w + b, a, c); r[2] = tv(a, (float)h + b, c);
+            r[3] = tv((float)w + b, (float)h + b, c);
+            IDirect3DDevice8_DrawPrimitiveUP(dev, D3DPT_TRIANGLESTRIP, 2, r, sizeof(TLV));
+        }
+        IDirect3DDevice8_EndScene(dev);
+        back = NULL;
+        if (FAILED(IDirect3DDevice8_GetBackBuffer(dev, 0, D3DBACKBUFFER_TYPE_MONO, &back)) || !back) return;
+        if (SUCCEEDED(IDirect3DSurface8_LockRect(back, &lr, NULL, D3DLOCK_READONLY))) {
+            for (i = 0; i < 4; i++) {
+                int n = i & 1 ? w : h, j;
+                for (j = 0; j < n; j++) {
+                    DWORD p;
+                    x = i == 0 ? 0 : i == 2 ? w - 1 : j;
+                    y = i == 1 ? 0 : i == 3 ? h - 1 : j;
+                    if (fmt == D3DFMT_R5G6B5) p = ((const WORD *)((const BYTE *)lr.pBits + y * lr.Pitch))[x];
+                    else p = ((const DWORD *)((const BYTE *)lr.pBits + y * lr.Pitch))[x] & 0xFFFFFF;
+                    if (p == (fmt == D3DFMT_R5G6B5 ? 0x07E0u : 0x0000FF00u)) continue;
+                    off[i]++;
+                    if (!i) seen = p;
+                }
+            }
+            IDirect3DSurface8_UnlockRect(back);
+        } else {
+            check(FALSE, "%s, a quad from 0,0: LockRect", what);
+        }
+        IDirect3DSurface8_Release(back);
+        IDirect3DDevice8_Present(dev, NULL, NULL, NULL, NULL);
+        pump();
+    }
+    check(!(off[0] | off[1] | off[2] | off[3]), "%s, a quad from 0,0 over four other colours, no Clear: pixels off in the first "
+          "column %d (%06lx), first row %d, last column %d, last row %d", what, off[0], seen, off[1], off[2], off[3]);
+}
+
 /* D3DRS_MULTISAMPLEMASK: a rectangle in FS_FG over FS_BG drawn with the
  * mask, read at its centre from the front buffer after Present: on an
  * N-sample target of the application's (MultiSampleType) the pixel
@@ -6090,7 +6155,9 @@ static BOOL fsaa_set(DWORD level)
 
 /* The edges' scene on a device with software vertex processing at a
  * forced level: the runtime transforms and clips the untransformed
- * rectangles itself (the HAL offers no guard band), printed only */
+ * rectangles itself, at the centres of the first column and row (the HAL
+ * offers no guard band), and the resolve leaves the samples out that it
+ * cuts off (hal32/design.md 15, "The first column and row") */
 static void fsaa_edges_swvp(IDirect3D8 *d3d, HWND hwnd, D3DFORMAT fmt, DWORD level)
 {
     IDirect3DDevice8 *dev = NULL;
@@ -6115,7 +6182,7 @@ static void fsaa_edges_swvp(IDirect3D8 *d3d, HWND hwnd, D3DFORMAT fmt, DWORD lev
         return;
     }
     pump();
-    fsaa_edges(dev, what, FS_W, FS_H, fmt == D3DFMT_R5G6B5 ? 8 : 2, FALSE);
+    fsaa_edges(dev, what, FS_W, FS_H, fmt == D3DFMT_R5G6B5 ? 8 : 2, TRUE);
     IDirect3DDevice8_Release(dev);
     pump();
 }
@@ -6178,6 +6245,7 @@ static void fsaa_forced(IDirect3D8 *d3d, HWND hwnd, D3DFORMAT fmt, DWORD level)
     pump();
     fsaa_compare(dev, 0, 0, 128, 128, N, tol, level == 0, what);
     fsaa_edges(dev, what, FS_W, FS_H, tol, TRUE);
+    fsaa_corner(dev, what, FS_W, FS_H, fmt);
     if (level) {
         char w2[80];
         /* the application turns multisample rasterization off: whole pixels */

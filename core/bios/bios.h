@@ -110,6 +110,9 @@ const char *nv50_dcb_fixup(const struct nv50_bios *b);
 #define NV50_DCB_CONNECTOR_DVI_I  0x30
 #define NV50_DCB_CONNECTOR_DVI_D  0x31
 #define NV50_DCB_CONNECTOR_eDP    0x47
+#define NV50_DCB_CONNECTOR_HDMI_0 0x60
+#define NV50_DCB_CONNECTOR_HDMI_1 0x61
+#define NV50_DCB_CONNECTOR_HDMI_C 0x63
 #define NV50_DCB_CONNECTOR_NONE   0xff
 
 struct nv50_conn_entry { u8 type, location, hpd, dp, di, sr, lcdid; };

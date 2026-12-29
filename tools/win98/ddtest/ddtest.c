@@ -42,7 +42,8 @@
  * T3 (vsync, also alone as "ddtest vsync"): the flip rate at 640x480x16
  *   for each vsync / frame-limit setting (set through the VxD) and
  *   DDFLIP_NOVSYNC / DDFLIP_INTERVALn, against the refresh on the line
- *   counter (test_vsync below).
+ *   counter (test_vsync below), and Blts that show a frame (also alone as
+ *   "ddtest vsyncblt": test_vsync_blt below).
  *
  * Every check prints one "ddtest: ..." line where the driver logs
  * (common/tlog.h: port 0xE9 in the VM, $VM_DIR/debugcon.log; the VxD's
@@ -2664,6 +2665,245 @@ out:
     settings_restore();
 }
 
+/* ---------------------------------------------------------- presenting Blts
+ * A full-screen program that shows its frames with Blt from video memory
+ * onto the screen instead of Flip (Half-Life's Direct3D renderer). With
+ * vsync "on" such a Blt goes out in the vertical blank and the frame limit
+ * counts it; "application" and "off" leave Blts alone, and so does a Blt
+ * that covers little of the screen or comes from a windowed program
+ * (hal32/design.md section 7, "A Blt that shows a frame").
+ *
+ * The HAL returns from a Blt onto the screen when its copy is done, so the
+ * line counter read right after it says where the copy ended; less the
+ * shortest copy of the same kind measured free of any wait, where it began
+ * at the latest. The raster must be outside the picture there. A read that
+ * lost the processor in between looks late: up to 2 % of the frames may
+ * (without the wait 94 to 96 % of them do). */
+struct bcase {
+    DWORD vsync, fps, flags;
+    DWORD n;                            /* refreshes a frame, 0 = not held for the display */
+    DWORD kind;                         /* 0 the back buffer whole, 1 stretched from its quarter, 2 its 64x64 corner, 3 its lower 3/5 */
+    const char *what;
+};
+
+static const struct bcase bcases[] = {
+    { NV50_VSYNC_ON, 0, DDBLT_WAIT, 1, 0, "on, DDBLT_WAIT" },
+    { NV50_VSYNC_ON, 0, 0, 1, 0, "on, no DDBLT_WAIT" },
+    { NV50_VSYNC_ON, 0, DDBLT_WAIT, 1, 1, "on, stretched" },
+    { NV50_VSYNC_ON, 0, DDBLT_WAIT, 1, 3, "on, three fifths of the screen" },
+    { NV50_VSYNC_ON, 30, DDBLT_WAIT, 2, 0, "on, frame limit 30 fps" },
+    { NV50_VSYNC_ON, 45, DDBLT_WAIT, 0, 0, "on, frame limit 45 fps (by time)" },
+    { NV50_VSYNC_ON, 120, DDBLT_WAIT, 1, 0, "on, frame limit 120 fps: the refresh" },
+    { NV50_VSYNC_ON, 0, DDBLT_WAIT, 0, 2, "on, 64x64: not held" },
+    { NV50_VSYNC_APP, 0, DDBLT_WAIT, 0, 0, "application: not held" },
+    { NV50_VSYNC_OFF, 0, DDBLT_WAIT, 0, 0, "off: not held" },
+};
+
+/* lines from the end of the desktop's picture to the raster, going round;
+ * *blank: the lines outside the picture */
+static DWORD past_picture(const struct nv50_scanout_status_out *st, DWORD *blank)
+{
+    DWORD end = st->pic_first + st->pic_lines;
+    *blank = st->total - st->pic_lines;
+    return st->line >= end ? st->line - end : st->line + st->total - end;
+}
+
+static HRESULT present_blt(LPDIRECTDRAWSURFACE front, LPDIRECTDRAWSURFACE back, DWORD kind, DWORD w, DWORD h, DWORD flags)
+{
+    RECT s, d;
+    SetRect(&s, 0, 0, w, h);
+    SetRect(&d, 0, 0, w, h);
+    if (kind == 1) SetRect(&s, 0, 0, w / 2, h / 2);
+    if (kind == 2) { SetRect(&s, 0, 0, 64, 64); d = s; }
+    if (kind == 3) { s.top = d.top = h * 2 / 5; }
+    return IDirectDrawSurface_Blt(front, &d, back, &s, flags, NULL);
+}
+
+static void show_case(LPDIRECTDRAWSURFACE front, LPDIRECTDRAWSURFACE back, const char *mode, const struct bcase *c, DWORD w, DWORD h,
+                     DWORD frame_us)
+{
+    struct nv50_scanout_status_out st;
+    LARGE_INTEGER f, a, b, t;
+    DDBLTFX fx;
+    HRESULT hr, first = DD_OK;
+    DWORD i, us, min_us = 0xFFFFFFFF, copy_lines, frames = 0, still = 0, outside = 0, blank, past, rate10, worst = 0, want;
+    char what[240];
+    BOOL ok;
+    QueryPerformanceFrequency(&f);
+    if (!set_policy(NV50_VSYNC_OFF, 0)) {
+        check(FALSE, "vsync, Blt: SETTINGS_SET", GetLastError());
+        return;
+    }
+    Sleep(300);                         /* the HAL reads the settings at most every 250 ms */
+    for (i = 0; i < 40; i++) {
+        QueryPerformanceCounter(&a);
+        present_blt(front, back, c->kind, w, h, DDBLT_WAIT);
+        QueryPerformanceCounter(&b);
+        us = (DWORD)((b.QuadPart - a.QuadPart) * 1000000 / f.QuadPart);
+        if (i >= 8 && us < min_us) min_us = us;
+    }
+    if (!set_policy(c->vsync, c->fps) || !scan_status(&st)) {
+        check(FALSE, "vsync, Blt: SETTINGS_SET", GetLastError());
+        return;
+    }
+    copy_lines = min_us * st.total / frame_us;
+    Sleep(300);
+    for (i = 0; i < 10; i++) present_blt(front, back, c->kind, w, h, DDBLT_WAIT);    /* into the rhythm, past the 8 the HAL logs */
+    QueryPerformanceCounter(&a);
+    do {
+        fx_fill(&fx, (frames & 1) ? 0x07E0 : 0xF81F);      /* green and magenta: a tear is plain on the screen */
+        IDirectDrawSurface_Blt(back, NULL, NULL, NULL, DDBLT_COLORFILL | DDBLT_WAIT, &fx);
+        while ((hr = present_blt(front, back, c->kind, w, h, c->flags)) == DDERR_WASSTILLDRAWING) still++;
+        scan_status(&st);
+        if (FAILED(hr) && SUCCEEDED(first)) first = hr;
+        past = past_picture(&st, &blank);
+        past = past >= copy_lines ? past - copy_lines : 0;
+        if (past > blank) {
+            outside++;
+            if (past > worst) worst = past;
+        }
+        frames++;
+        QueryPerformanceCounter(&t);
+    } while ((t.QuadPart - a.QuadPart) * 1000 / f.QuadPart < 2000);
+    us = (DWORD)((t.QuadPart - a.QuadPart) * 1000000 / f.QuadPart);
+    rate10 = (DWORD)((__int64)frames * 10000000 / us);
+    if (c->n) {
+        want = us / (frame_us * c->n);
+        ok = frames + 2 + want / 25 >= want && frames <= want + 2 + want / 25;
+    } else if (c->vsync == NV50_VSYNC_ON && c->fps) {
+        want = (DWORD)((__int64)us * c->fps / 1000000);
+        ok = frames + 2 + want / 10 >= want && frames <= want + 2 + want / 25;
+    } else {
+        want = us / frame_us * 3 / 2;
+        ok = frames >= want;
+    }
+    wsprintfA(what, "vsync, Blt %s, %s: %lu.%lu a second, %lu frames, want %s%lu; %lu WASSTILLDRAWING", mode, c->what, rate10 / 10,
+              rate10 % 10, frames, c->n || c->fps ? "" : "at least ", want, still);
+    check(ok && SUCCEEDED(first), what, first);
+    wsprintfA(what, "vsync, Blt %s, %s: %lu of %lu copies began with the raster in the picture (the latest %lu lines past its "
+              "end, %lu lines outside it; a copy takes %lu us, %lu lines)", mode, c->what, outside, frames, worst, blank, min_us,
+              copy_lines);
+    if (c->vsync == NV50_VSYNC_ON && c->kind != 2) check(outside * 50 <= frames, what, 0);
+    else say("info: %s", what);
+}
+
+/* the presenting Blts at one mode: from a chain's back buffer, and from an
+ * offscreen surface onto a primary without a chain */
+static void show_mode(LPDIRECTDRAW dd, HWND wnd, DWORD w, DWORD h, DWORD bpp)
+{
+    LPDIRECTDRAWSURFACE front = NULL, back = NULL;
+    DDSURFACEDESC sd;
+    DDSCAPS caps;
+    DWORD frame_us, i, pass;
+    HRESULT hr = IDirectDraw_SetDisplayMode(dd, w, h, bpp);
+    char mode[64], what[120];
+    wsprintfA(what, "vsync, Blt: exclusive %lux%lux%lu", w, h, bpp);
+    check(SUCCEEDED(hr), what, hr);
+    if (FAILED(hr)) return;
+    settle(wnd, TRUE);
+    frame_us = measure_frame_us();
+    if (frame_us < 5000 || frame_us > 50000) {
+        check(FALSE, "vsync, Blt: the display's frame", frame_us);
+        return;
+    }
+    for (pass = 0; pass < 2; pass++) {
+        ZeroMemory(&sd, sizeof sd);
+        sd.dwSize = sizeof sd;
+        sd.dwFlags = DDSD_CAPS;
+        sd.ddsCaps.dwCaps = DDSCAPS_PRIMARYSURFACE;
+        if (!pass) {
+            sd.dwFlags |= DDSD_BACKBUFFERCOUNT;
+            sd.ddsCaps.dwCaps |= DDSCAPS_FLIP | DDSCAPS_COMPLEX;
+            sd.dwBackBufferCount = 1;
+        }
+        front = back = NULL;
+        hr = IDirectDraw_CreateSurface(dd, &sd, &front, NULL);
+        if (SUCCEEDED(hr) && !pass) {
+            caps.dwCaps = DDSCAPS_BACKBUFFER;
+            hr = IDirectDrawSurface_GetAttachedSurface(front, &caps, &back);
+        } else if (SUCCEEDED(hr)) {
+            ZeroMemory(&sd, sizeof sd);
+            sd.dwSize = sizeof sd;
+            sd.dwFlags = DDSD_CAPS | DDSD_WIDTH | DDSD_HEIGHT;
+            sd.ddsCaps.dwCaps = DDSCAPS_OFFSCREENPLAIN | DDSCAPS_VIDEOMEMORY;
+            sd.dwWidth = w;
+            sd.dwHeight = h;
+            hr = IDirectDraw_CreateSurface(dd, &sd, &back, NULL);
+        }
+        wsprintfA(mode, "%lux%lux%lu %s", w, h, bpp, pass ? "from an offscreen surface" : "from the back buffer");
+        if (SUCCEEDED(hr)) {
+            for (i = 0; i < (pass ? 1 : sizeof bcases / sizeof bcases[0]); i++)
+                show_case(front, back, mode, &bcases[i], w, h, frame_us);
+        } else {
+            check(FALSE, mode, hr);
+        }
+        if (back) IDirectDrawSurface_Release(back);
+        if (front) IDirectDrawSurface_Release(front);
+    }
+}
+
+/* a windowed program under vsync "on": its Blts are not held */
+static void show_windowed(LPDIRECTDRAW dd)
+{
+    LPDIRECTDRAWSURFACE prim = NULL, off = NULL;
+    LARGE_INTEGER f, a, b;
+    DDSURFACEDESC sd;
+    HRESULT hr;
+    DWORD i, us, w = GetSystemMetrics(SM_CXSCREEN), h = GetSystemMetrics(SM_CYSCREEN);
+    char what[160];
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    sd.dwFlags = DDSD_CAPS;
+    sd.ddsCaps.dwCaps = DDSCAPS_PRIMARYSURFACE;
+    hr = IDirectDraw_CreateSurface(dd, &sd, &prim, NULL);
+    if (SUCCEEDED(hr)) {
+        ZeroMemory(&sd, sizeof sd);
+        sd.dwSize = sizeof sd;
+        sd.dwFlags = DDSD_CAPS | DDSD_WIDTH | DDSD_HEIGHT;
+        sd.ddsCaps.dwCaps = DDSCAPS_OFFSCREENPLAIN | DDSCAPS_VIDEOMEMORY;
+        sd.dwWidth = w;
+        sd.dwHeight = h;
+        hr = IDirectDraw_CreateSurface(dd, &sd, &off, NULL);
+    }
+    if (SUCCEEDED(hr)) hr = IDirectDrawSurface_Blt(off, NULL, prim, NULL, DDBLT_WAIT, NULL);    /* the desktop onto itself */
+    if (SUCCEEDED(hr) && set_policy(NV50_VSYNC_ON, 0)) {
+        Sleep(300);
+        QueryPerformanceFrequency(&f);
+        QueryPerformanceCounter(&a);
+        for (i = 0; i < 60 && SUCCEEDED(hr); i++) hr = IDirectDrawSurface_Blt(prim, NULL, off, NULL, DDBLT_WAIT, NULL);
+        QueryPerformanceCounter(&b);
+        us = (DWORD)((b.QuadPart - a.QuadPart) * 1000000 / f.QuadPart);
+        wsprintfA(what, "vsync, Blt windowed, on: 60 whole-screen Blts in %lu us, want below 600000 (not held)", us);
+        check(SUCCEEDED(hr) && us < 600000, what, hr);
+    } else {
+        check(FALSE, "vsync, Blt windowed: surfaces", hr);
+    }
+    if (off) IDirectDrawSurface_Release(off);
+    if (prim) IDirectDrawSurface_Release(prim);
+}
+
+static void test_vsync_blt(LPDIRECTDRAW dd, HWND wnd)
+{
+    HRESULT hr;
+    if (!vxd_open()) {
+        check(FALSE, "vsync, Blt: nv50core.vxd", GetLastError());
+        return;
+    }
+    settings_save();
+    show_windowed(dd);
+    hr = IDirectDraw_SetCooperativeLevel(dd, wnd, DDSCL_EXCLUSIVE | DDSCL_FULLSCREEN);
+    check(SUCCEEDED(hr), "vsync, Blt: exclusive", hr);
+    if (SUCCEEDED(hr)) {
+        show_mode(dd, wnd, 640, 480, 16);
+        show_mode(dd, wnd, 1024, 768, 16);
+        show_mode(dd, wnd, 1024, 768, 32);
+        IDirectDraw_RestoreDisplayMode(dd);
+    }
+    IDirectDraw_SetCooperativeLevel(dd, wnd, DDSCL_NORMAL);
+    SetWindowPos(wnd, NULL, 0, 0, 1, 1, SWP_NOZORDER);
+    settings_restore();
+}
+
 /* ---------------------------------------------------------------- exclkill
  * A full-screen DirectDraw program killed (docs/ddi/runtime.md section 2,
  * "DDHELP cleans up after a killed full-screen DirectDraw application").
@@ -3054,6 +3294,11 @@ void __stdcall start(void)
     }
     if (vsync) {
         test_vsync(dd, wnd);
+        test_vsync_blt(dd, wnd);
+        goto out;
+    }
+    if (ends_with("vsyncblt")) {
+        test_vsync_blt(dd, wnd);
         goto out;
     }
     if (reclaim) {
@@ -3114,6 +3359,7 @@ void __stdcall start(void)
         if (have_saved && !set_policy(NV50_VSYNC_APP, 0)) check(FALSE, "settings: vsync application, no frame limit", 0);
         test_modes(dd, wnd);
         test_vsync(dd, wnd);
+        test_vsync_blt(dd, wnd);
     }
 out:
     settings_restore();

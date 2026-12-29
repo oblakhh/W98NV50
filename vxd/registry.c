@@ -10,7 +10,7 @@
  * whole set is clamped; one COM1 line per value with where it came from.
  * vxd_settings_save after a SETTINGS_SET that changed something: every
  * stored field written (the key created if needed) and flushed, so a reset
- * VM still has it; one line. The VxD is the only writer: the tab and nvset
+ * VM still has it; one line. The VxD is the only writer: the tabs and nvset
  * go through SETTINGS_SET.
  *
  * VMM's registry services (vmm9x.h) run at task time: DEVICE_INIT and the

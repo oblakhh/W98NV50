@@ -54,7 +54,7 @@ int main(void)
     CHECK_EQ(NV50_IOCTL_SCREEN_SET, 0x004E);
     CHECK_EQ(sizeof(struct nv50_screen), 40);
     CHECK_EQ(offsetof(struct nv50_screen, fb_gpu), 32);
-    CHECK_EQ(NV50CORE_API_VERSION, 9);  /* new calls only: no bump */
+    CHECK_EQ(NV50CORE_API_VERSION, 10);  /* new calls only: no bump */
 
     CHECK(test_bringup(&core, NULL, 2) == NV50_OK);
     fake_log_clear();

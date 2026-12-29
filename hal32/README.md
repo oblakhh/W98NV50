@@ -34,7 +34,8 @@ is in `docs/architecture.md` (sections 5 to 7).
 | File | Role |
 | --- | --- |
 | `nv50hal.c` | `DllMain` (the SSE2 check, attach and detach), `DriverInit` (DDHALINFO, caps, callback tables, mode list), `GetDriverInfo`, the log |
-| `vxd.c` | per-process VxD handles, `vxd_call`, `hal_enter`/`hal_leave`, the HAL lock's use (`hal_recover`, `hal_leave_fault`, LockCensus), the settings refresh, the census of ended processes (`hal_gone_poll`) |
+| `vxd.c` | per-process VxD handles, `vxd_call`, `hal_enter`/`hal_leave`, the HAL lock's use (`hal_recover`, `hal_leave_fault`, LockCensus), the settings and a game's own ones over them, the census of ended processes (`hal_gone_poll`) |
+| `games.h` | the lookup of a program's own settings in the registry, shared with nv50gl.dll |
 | `lock.h` | the HAL lock, header only over six hooks |
 | `guard.c`, `seh.h` | the frame around every entry: `hal_call`, the trampoline, the fault handler's stages, `SehOff`, fault injection |
 | `hal.h` | internals shared by the source files. `HAL_ENTRY` |
@@ -137,4 +138,4 @@ is in `design.md` "PsDebug").
 - `docs/hw/2d.md`, `docs/hw/3d.md`, `docs/hw/display.md`: the card's
   facts the HAL relies on.
 - `docs/software.md`: games and benchmarks on the driver.
-- `docs/open-points.md`, section "DirectDraw and Direct3D": what is open.
+- `docs/open-points.md`: what is open.

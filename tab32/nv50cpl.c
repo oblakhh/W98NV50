@@ -1,81 +1,50 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * nv50cpl.c - W98NV50's page in Display Properties > Settings > Advanced
- * (docs/history/plans/drivertab-plan.md T5): the driver's settings for the
- * GeForce GTS 250 and 8800 GT, one page "GeForce" with four groups:
+ * nv50cpl.c - W98NV50's three pages in Display Properties > Settings >
+ * Advanced (tab32/README.md has every control and how it applies):
  *
- *   Display     the display policy (docs/display-policy.md, API 9): the
- *               primary screen, port 1 or port 2, each with the screen
- *               DISP_PORTS found (its EDID name and signal type; greyed
- *               with one screen); the second screen on or off (a note says
- *               why it stays off); the scaling of port 1 and of port 2
- *               (centred / full / keep aspect; a port with a digital screen
- *               only); "Identify ports", a large port number on each
- *               screen for 3 s (DISP_IDENTIFY: each display head points at
- *               a picture of its port's number, so a mirrored desktop still
- *               shows two different numbers). The group is greyed when
- *               the native display path is not up (the VBIOS chooses on
- *               the VBE path) or nv50.drv does not answer
- *               NV50_ESC_SETTINGS; after a native failure this session
- *               (disp_state FAILED) it stays usable, for the next start.
- *               A screen plugged in or pulled while Windows runs is seen
- *               when the page is shown and every 4 s while it is
- *               (DISP_RESCAN; not on the primary's port), and a wanted
- *               second screen then comes up or goes off at once
- *   Direct3D and DirectDraw (full screen)
- *               vsync (application / always on / always off), the frame
- *               limit (a trackbar: none, then at most 15, 20 .. 200 fps;
- *               beside it the value and, with the refresh SCANOUT_STATUS
- *               knows, "2x of 60 Hz" / "every 2nd refresh"; 2026-11-10,
- *               until then a list of 1/2..1/4 of the refresh) and anisotropic
- *               filtering (the application's choice, or forced 2x..16x on
- *               linear minification, T9; windowed Direct3D too), and
- *               antialiasing (FSAA, T10: the application's choice, or
- *               2x / 4x / 8x forced on the full-screen flip chains
- *               Direct3D draws into, from the next game on), with the
- *               video memory the level costs at the desktop mode and the
- *               level the driver falls back to when it does not fit; and
- *               transparency antialiasing (a checkbox: alpha to coverage
- *               on alpha-tested draws into a target with samples, the
- *               forced level's or the application's own, Direct3D and
- *               OpenGL; within 250 ms in a running game;
- *               docs/history/plans/transparency-aa-plan.md)
- *   Fan         (T4) automatic (by temperature: the VBIOS's curve), fixed
- *               N % (a floor under the curve, at least the VBIOS's minimum),
- *               do not control (the card's power-on duty, from THERM_GET's
- *               vbios_duty); a live readout of the temperature, the duty
- *               and the target, THERM_GET every second while the page is
- *               shown. Greyed when the driver does not drive the fan
- *   About       nv50core.vxd's API, the GPU, the display path and mode
+ *   Output      the display policy (docs/display-policy.md): the screen of
+ *               the desktop, the second screen, the scaling, "Identify".
+ *               Greyed when the native display path is not up or nv50.drv
+ *               does not answer NV50_ESC_SETTINGS. After a native failure
+ *               this session (disp_state FAILED) it stays usable, for the
+ *               next start. The rescan (DISP_RESCAN) runs when the page is
+ *               shown and every 4 s while it is
+ *   Games       vsync, the frame limit, anisotropic filtering, FSAA and
+ *               transparency antialiasing, for all games or for one: a
+ *               game's own values are keys of the registry that the two
+ *               drivers read (core/profile.h), the VxD has no part in them
+ *   GeForce     the fan, with the temperature read every second while the
+ *               page is shown, the shadow framebuffer's switch for DOS games
+ *               (ShadowLfb in the registry, no setting of api.h), and About
  *
- * Apply (and OK): SETTINGS_SET through \\.\NV50CORE with what the page
- * shows over the VxD's current copy (the fields the page does not show
- * are kept); the VxD clamps, keeps them in the registry (T2) and the HAL
- * takes vsync and the limit from it at the next flip chain or within
- * 250 ms. When a display setting changed, ExtEscape(NV50_ESC_SETTINGS) on
- * the display DC makes nv50.drv set the mode again with them. A primary
- * screen that cannot take the desktop mode applies at the next start
- * (NV50_ESCS_NEXTBOOT; the page says so). If the set fails otherwise,
- * nv50.drv sets and stores the old values again (on the VBE path when the
- * engine itself failed), and the page says so and stays open. Only the
- * controls the user changed are applied, over the VxD's copy at Apply
- * (nvset meanwhile is not undone); the fan mode applies at once with
- * SETTINGS_SET (the VxD). Cancel: nothing was applied, nothing to undo.
+ * One dialog procedure serves the three (page_proc), each with its own
+ * struct page. Apply (and OK) reaches every page that was shown once: it
+ * sends the controls the user changed on it over the VxD's copy of that
+ * moment (SETTINGS_SET), so the pages cannot undo each other, nor nvset
+ * meanwhile. The VxD clamps and keeps the values in the registry. Only
+ * Output sends ExtEscape(NV50_ESC_SETTINGS), which makes nv50.drv set the
+ * mode again. A primary screen that cannot take the desktop mode applies
+ * at the next start (NV50_ESCS_NEXTBOOT). If the set fails otherwise,
+ * nv50.drv sets and stores the old values again, the page says so and
+ * answers PSNRET_INVALID: the sheet stays open and turns to it, and the
+ * pages after it keep their changes until the next OK. Cancel: nothing was
+ * applied, nothing to undo.
  *
  * Registration (T1's finding, docs/history/hardware-2026-12-13.md "driver tab T1"): under
  * the display adapter's class key, HKR\shellex\PropertySheetHandlers\
  * W98NV50 = NV50CPL_CLSID_STR (drv16/nv50.inf; tab32/nv50cpl.reg for the
  * dev loop), so desk.cpl loads us only for our adapter. Initialize gets
- * hkeyProgID = HKLM and a data object with "Display Device"; the page is
+ * hkeyProgID = HKLM and a data object with "Display Device"; the pages are
  * added only when nv50core.vxd answers GET_INFO with our API version.
  *
  * The DLL: an in-process COM server, one class (IShellExtInit +
  * IShellPropSheetExt), vtables in C as the T1 probe (tabprobe, since removed) proved
  * them in the VM; ANSI, no C runtime (-nodefaultlibs; memset/memcpy below
- * for what GCC emits itself), imports from kernel32, user32 and gdi32
- * only (check_imports.py); comctl32 (CreatePropertySheetPageA) is bound at
- * run time with GetProcAddress, there being no Win98 SE export list for it
- * yet. Log: port 0xE9 (debugcon.log), lines "nv50cpl: ...".
+ * for what GCC emits itself), imports from kernel32, user32, gdi32 and
+ * advapi32 only (check_imports.py); comctl32 (CreatePropertySheetPageA),
+ * comdlg32 (GetOpenFileNameA) and version.dll are bound at run time with
+ * GetProcAddress, there being no Win98 SE export lists for them yet. Log: port 0xE9 (debugcon.log), lines "nv50cpl: ...".
  */
 #define COBJMACROS
 #define CONST_VTABLE
@@ -83,13 +52,13 @@
 #include <ole2.h>
 #include <shlobj.h>
 #include <prsht.h>
-#include <commctrl.h>
+#include <commdlg.h>
 #include <stdarg.h>
 #include <stddef.h>
 #include "nv50core/api.h"
 #include "nv50core/version.h"
-#include "msaa.h"
 #include "board.h"
+#include "profile.h"
 #include "nv50cpl.h"
 
 /* GCC would turn these loops back into calls to themselves */
@@ -175,6 +144,31 @@ static DWORD vxd_call(DWORD code, void *in, DWORD in_size, void *out, DWORD out_
     return e;
 }
 
+/* One of the VxD's switches in the registry (vxd/design.md section 7), read
+ * as the VxD reads it: absent or no number is on. */
+static int switch_on(const char *name)
+{
+    HKEY k;
+    DWORD type = 0, size = 63;
+    u32 n = 1;
+    BYTE b[64];
+    if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, NV50_SETTINGS_KEY, 0, KEY_READ, &k)) return 1;
+    if (RegQueryValueExA(k, name, NULL, &type, b, &size) || !nv50_settings_reg_parse(type, b, size, &n)) n = 1;
+    RegCloseKey(k);
+    return n != 0;
+}
+
+static LONG switch_set(const char *name, DWORD v)
+{
+    HKEY k;
+    LONG e = RegCreateKeyExA(HKEY_LOCAL_MACHINE, NV50_SETTINGS_KEY, 0, NULL, 0, KEY_WRITE, NULL, &k, NULL);
+    if (e) return e;
+    e = RegSetValueExA(k, name, 0, REG_DWORD, (const BYTE *)&v, sizeof v);
+    if (!e) RegFlushKey(k);             /* a DOS game may take Windows down */
+    RegCloseKey(k);
+    return e;
+}
+
 /* A DC on our display driver: the screen's (one monitor, the owner's
  * setup), else one for the data object's device; NULL when neither
  * answers QUERYESCSUPPORT for NV50_ESC_SETTINGS. */
@@ -212,52 +206,83 @@ static int settings_escape(void)
     return r;
 }
 
-/* ------------------------------------------------------------ the page */
+/* ----------------------------------------------------------- the pages */
+
+static const struct page_def {
+    WORD id;                            /* its dialog template */
+    const char *title;                  /* as the template's caption, for its messages and the log */
+} page_defs[] = { { IDD_OUTPUT, "Output" }, { IDD_GAMES, "Games" }, { IDD_GEFORCE, "GeForce" } };
+#define NPAGES  (sizeof page_defs / sizeof page_defs[0])
+
+/* The Games page's model: what the user has chosen and not applied yet
+ * too. The controls show one game of it, or all games. */
+#define NAME_MAX 64
+struct game {
+    char key[16];                       /* its registry key, empty: not stored yet */
+    char name[NAME_MAX];
+    char path[MAX_PATH];
+    struct nv50_profile p;              /* its own values; a value without its bit is "Default" */
+    int dirty;
+};
+struct games {
+    struct nv50_profile all;            /* the general values the user changed */
+    struct game g[NV50_GAMES_MAX];      /* sorted by name */
+    int n;
+    int sel;                            /* the game shown, -1 all games */
+    char gone[NV50_GAMES_MAX][16];      /* the keys of the games removed */
+    int ngone;
+};
 
 struct page {
+    const struct page_def *def;
     struct nv50_info info;
     struct nv50_settings cur;           /* the VxD's copy at WM_INITDIALOG / after the last Apply */
     struct nv50_disp_ports_out ports;   /* DISP_PORTS: the screens on the ports, what the heads drive */
     DWORD ports_e;                      /* its error: 0, or the native path is not there */
     DWORD hz;                           /* the display's refresh, 0 unknown */
-    DWORD therm;                        /* THERM_GET's error: ERROR_NOT_SUPPORTED until T4 */
+    DWORD therm;                        /* THERM_GET's error */
     struct nv50_therm_info_out fan;
-    int native;                         /* the native display path is up: the Display group applies */
+    int native;                         /* the native display path is up: Output applies */
     int later;                          /* it failed this session (VBE now): it applies at the next start */
+    int shadow;                         /* ShadowLfb as shown: 0 or 1 */
     int esc;                            /* nv50.drv answers NV50_ESC_SETTINGS */
     int ident;                          /* DISP_IDENTIFY is on (the timer turns it off) */
     int loading;                        /* WM_INITDIALOG/show: no PSM_CHANGED */
-    int rescan_tick;                    /* readouts since the last DISP_RESCAN */
     int stale_tried;                    /* the escape was sent for the screens as they are now */
     int dirty;
-    int fan_timer;                      /* the readout's timer runs (the page is shown) */
+    int nports;                         /* 3 in IDD_OUTPUT3, else 2 */
+    struct games *games;                /* the Games page's, else NULL */
+    u32 prim_shown;                     /* the primary the radio buttons show for p->cur */
+    int timer;                          /* SHOWN_TIMER runs (the page is shown) */
 };
 
 #define IDENT_TIMER     1
 #define IDENT_MS        3000
-#define FAN_TIMER       2
+#define SHOWN_TIMER     2               /* while the page is shown: Output's rescan, GeForce's readout */
+#define RESCAN_MS       4000
 #define FAN_MS          1000
 
 static const char *const scale_names[4] = { "centred", "centred", "full", "aspect" };     /* NONE is CENTRE */
 static const char *const vsync_names[3] = { "application", "always on", "always off" };
-static const char *const scale_items[3] = { "Centred (1:1)", "Full screen", "Keep aspect" };   /* NV50_SCALE_CENTRE.. */
-static const char *const aniso_items[5] = { "Application's choice", "2x", "4x", "8x", "16x" };
+static const char *const scale_items[3] = { "Centred", "Full screen", "Keep aspect ratio" };   /* NV50_SCALE_CENTRE.. */
+static const char *const vsync_items[3] = { "Application-controlled", "Always on", "Always off" };  /* NV50_VSYNC_APP.. */
+static const char *const aniso_items[5] = { "Application-controlled", "2x", "4x", "8x", "16x" };
 static const DWORD aniso_levels[5] = { NV50_ANISO_APP, 2, 4, 8, 16 };
-static const char *const fsaa_items[4] = { "Application's choice", "2x", "4x", "8x" };
+static const char *const fsaa_items[4] = { "Application-controlled", "2x", "4x", "8x" };
 static const DWORD fsaa_levels[4] = { NV50_FSAA_APP, 2, 4, 8 };
+static const char *const taa_items[2] = { "Off", "On" };
+static const DWORD taa_levels[2] = { 0, 1 };
 
-/* The frame limit's trackbar: position 0 none, k = 1..FPS_POS_MAX is
- * 10 + 5k fps (15..200) */
-#define FPS_POS_MAX     ((NV50_FPS_MAX_HI - 10) / NV50_FPS_MAX_STEP)
+/* The frame limit's list: entry 0 none, k = 1..FPS_LAST is 10 + 5k fps
+ * (15..200) */
+#define FPS_LAST        ((NV50_FPS_MAX_HI - 10) / NV50_FPS_MAX_STEP)
 
-static DWORD fps_of_pos(LRESULT pos)
+static DWORD fps_of(DWORD k)
 {
-    if (pos <= 0) return 0;
-    if (pos > (LRESULT)FPS_POS_MAX) pos = FPS_POS_MAX;
-    return 10 + NV50_FPS_MAX_STEP * (DWORD)pos;
+    return k ? 10 + NV50_FPS_MAX_STEP * k : 0;
 }
 
-static DWORD pos_of_fps(DWORD fps)
+static DWORD fps_index(DWORD fps)
 {
     if (!fps) return 0;
     if (fps < NV50_FPS_MAX_LO) fps = NV50_FPS_MAX_LO;
@@ -265,83 +290,63 @@ static DWORD pos_of_fps(DWORD fps)
     return (fps - 10) / NV50_FPS_MAX_STEP;
 }
 
-/* Beside the trackbar: "None" or "at most 120 fps", and with a known
- * refresh how it relates to it (two lines) */
-static void fps_value(HWND h, const struct page *p, DWORD fps)
+/* A list's chosen entry when it is one of n, else -1. */
+static int chosen(HWND h, int id, int n)
 {
-    char t[80], r[40];
-    DWORD n;
-    r[0] = 0;
-    if (!fps) {
-        lstrcpyA(t, "None");
-        if (p->hz) wsprintfA(r, "the display: %lu Hz", p->hz);
-    } else {
-        wsprintfA(t, "at most %lu fps", fps);
-        if (p->hz && fps == p->hz) {
-            lstrcpyA(r, "the refresh rate");
-        } else if (p->hz && fps > p->hz && fps % p->hz == 0) {
-            wsprintfA(r, "%lux of %lu Hz", fps / p->hz, p->hz);
-        } else if (p->hz && fps < p->hz && p->hz % fps == 0) {
-            n = p->hz / fps;
-            wsprintfA(r, "every %lu%s refresh", n, n == 2 ? "nd" : n == 3 ? "rd" : "th");
-        }
-    }
-    if (r[0]) {
-        lstrcatA(t, "\r\n(");
-        lstrcatA(t, r);
-        lstrcatA(t, ")");
-    }
-    SetDlgItemTextA(h, IDC_FPS_VAL, t);
+    LRESULT sel = SendDlgItemMessageA(h, id, CB_GETCURSEL, 0, 0);
+    return sel >= 0 && sel < n ? (int)sel : -1;
 }
 
-static int fsaa_index(DWORD a)
+static void choose(HWND h, int id, int i)
+{
+    SendDlgItemMessageA(h, id, CB_SETCURSEL, (WPARAM)i, 0);
+}
+
+static void fill(HWND h, int id, const char *const *items, int n)
 {
     int i;
-    for (i = 0; i < 4; i++)
-        if (fsaa_levels[i] == a) return i;
+    for (i = 0; i < n; i++) SendDlgItemMessageA(h, id, CB_ADDSTRING, 0, (LPARAM)items[i]);
+}
+
+/* Games' lists, in core/profile.h's order. levels NULL: the entry is the
+ * value (vsync), items NULL: the frame limit. */
+static const struct {
+    WORD id;
+    int n;
+    const char *const *items;
+    const DWORD *levels;
+} lists[NV50_PROFILE_N] = {
+    { IDC_VSYNC, 3, vsync_items, NULL },
+    { IDC_FPS, FPS_LAST + 1, NULL, NULL },
+    { IDC_ANISO, 5, aniso_items, aniso_levels },
+    { IDC_FSAA, 4, fsaa_items, fsaa_levels },
+    { IDC_TAA, 2, taa_items, taa_levels },
+};
+
+static u32 item_value(int i, int k)
+{
+    return !lists[i].items ? fps_of((DWORD)k) : lists[i].levels ? lists[i].levels[k] : (u32)k;
+}
+
+static int item_index(int i, u32 v)
+{
+    int k;
+    if (!lists[i].items) return (int)fps_index(v);
+    for (k = 0; k < lists[i].n; k++)
+        if (item_value(i, k) == v) return k;
     return 0;
 }
 
-static int aniso_index(DWORD a)
+static void item_text(char *t, int i, int k)
 {
-    int i;
-    for (i = 0; i < 5; i++)
-        if (aniso_levels[i] == a) return i;
-    return 0;
+    if (lists[i].items) lstrcpyA(t, lists[i].items[k]);
+    else if (!k) lstrcpyA(t, "None");
+    else wsprintfA(t, "%lu frames per second", fps_of((DWORD)k));
 }
 
 static const char *name_of(const char *const *names, DWORD n, DWORD v)
 {
     return v < n ? names[v] : "?";
-}
-
-/* The note under the FSAA combo: what the level costs at the desktop mode
- * (core/msaa.h nv50_fsaa_cost: two back buffers and a stencil Z buffer,
- * the figure the HAL's fallback counts) against what DirectDraw may use
- * (hal32/surface.c vid_total: the VRAM Windows sees, 256 MB at most, less
- * the framebuffer window), and when it applies. */
-static void fsaa_note(HWND h, const struct page *p, DWORD level)
-{
-    char t[240];
-    DWORD w = p->info.fb_width, hh = p->info.fb_height, bpp = p->info.fb_bpp, vram, window, budget, cost, fit;
-    if (!level) {
-        lstrcpyA(t, "Games get what they ask for (DX8 multisample types). Applies to the next full-screen game.");
-        SetDlgItemTextA(h, IDC_FSAA_NOTE, t);
-        return;
-    }
-    if (!w || !hh || !bpp) { w = 1024; hh = 768; bpp = 32; }
-    vram = p->info.vram_size > (256u << 20) ? 256u << 20 : (DWORD)p->info.vram_size;
-    window = p->info.fb_gpu_size ? (DWORD)p->info.fb_gpu_size : 16u << 20;
-    budget = vram > window ? vram - window : 0;
-    cost = nv50_fsaa_cost(w, hh, bpp, level, 1, 2);
-    fit = nv50_fsaa_fit(w, hh, bpp, level, 1, 2, budget);
-    if (fit == level)
-        wsprintfA(t, "At %lux%lux%lu: %lu MB of video memory per game (of %lu MB).\r\nApplies to the next full-screen game.",
-                  w, hh, bpp, (cost + (1u << 19)) >> 20, budget >> 20);
-    else
-        wsprintfA(t, "At %lux%lux%lu: %lu MB does not fit the %lu MB; %s will be used.\r\nApplies to the next full-screen game.",
-                  w, hh, bpp, (cost + (1u << 19)) >> 20, budget >> 20, fit > 1 ? (fit == 4 ? "4x" : "2x") : "no antialiasing");
-    SetDlgItemTextA(h, IDC_FSAA_NOTE, t);
 }
 
 static void enable(HWND h, int id, BOOL on)
@@ -355,80 +360,218 @@ static const char *screen_word(DWORD s)
     return s == NV50_SCREEN_DIGITAL ? "digital" : s == NV50_SCREEN_ANALOG ? "analog" : "";
 }
 
-/* "Port 1: ENC EV2436W (analog)", "Port 2: nothing found" */
+/* The card has socket i. */
+static BOOL port_there(const struct nv50_disp_ports_out *po, int i)
+{
+    return po->port[i].dcb_dac != 0xffffffffu || po->port[i].dcb_tmds != 0xffffffffu;
+}
+
+/* Socket i's name: "1 DVI", or "port 1" where the VBIOS names no sockets
+ * (a card with two DVI-I sockets). */
+static void sock_name(char *t, const struct page *p, int i)
+{
+    static const char *const sockets[4] = { "", "DVI", "VGA", "HDMI" };
+    DWORD k = p->ports_e ? 0 : p->ports.port[i].socket;
+    if (k >= NV50_SOCKET_DVI && k <= NV50_SOCKET_HDMI) wsprintfA(t, "%d %s", i + 1, sockets[k]);
+    else wsprintfA(t, "port %d", i + 1);
+}
+
+/* The socket's radio button: "1  DVI: ENC EV2436W (digital)", "2  VGA:
+ * nothing connected", "Port 1: Unknown screen (analog)". The digit is the
+ * access key. */
 static void port_label(char *t, const struct page *p, int i)
 {
     const struct nv50_port_info *o = &p->ports.port[i];
-    const char *name = (const char *)o->name;
-    if (p->ports_e || o->screen == NV50_SCREEN_NONE)
-        wsprintfA(t, "Port &%d: nothing found", i + 1);
-    else if (!o->edid)
-        wsprintfA(t, "Port &%d: a screen without EDID (%s)", i + 1, screen_word(o->screen));
-    else
-        wsprintfA(t, "Port &%d: %s (%s)", i + 1, name[0] ? name : "unnamed", screen_word(o->screen));
+    const char *name = o->edid && o->name[0] ? (const char *)o->name : "Unknown screen";
+    char sock[16];
+    sock_name(sock, p, i);
+    if (sock[0] == 'p') wsprintfA(t, "Port &%d: ", i + 1);
+    else wsprintfA(t, "&%d  %s: ", i + 1, sock + 2);
+    if (p->ports_e || o->screen == NV50_SCREEN_NONE) lstrcatA(t, "nothing connected");
+    else wsprintfA(t + lstrlenA(t), "%s (%s)", name, screen_word(o->screen));
 }
 
-/* The radio buttons, the combo boxes and the notes from p->cur and what
- * the ports have. */
-static void show(HWND h, struct page *p)
+static u32 scale_of(const struct nv50_settings *s, int i)
+{
+    return i == 0 ? s->scale1 : i == 1 ? s->scale2 : s->scale3;
+}
+
+static const WORD scale_ids[3] = { IDC_SCALE1, IDC_SCALE2, IDC_SCALE3 };
+
+/* The port of a third screen, 0 when at most two are connected: the one
+ * that is neither the desktop's nor the lowest other (docs/display-policy.md) */
+static int third_port(const struct nv50_disp_ports_out *po)
+{
+    int i, second = 0;
+    if (po->screens < 3 || !po->primary) return 0;
+    for (i = 1; i <= (int)NV50_PORT_MAX; i++) {
+        if (i == (int)po->primary || po->port[i - 1].screen == NV50_SCREEN_NONE) continue;
+        if (second) return i;
+        second = i;
+    }
+    return 0;
+}
+
+/* The line under "Same picture on a second screen": where the second
+ * screen is, why it is off, or why the page is grey. It has room for one
+ * line (232 dialog units). */
+static void second_note(char *t, const struct page *p, BOOL disp)
+{
+    const struct nv50_disp_ports_out *po = &p->ports;
+    char a[16], b[16];
+    int third;
+    t[0] = 0;
+    if (p->later) {
+        lstrcpyA(t, "The native display failed this session: applies at the next start.");
+    } else if (!p->native || p->ports_e) {
+        lstrcpyA(t, "Not available: the VBE path drives the display (the VBIOS chooses).");
+    } else if (!disp) {
+        lstrcpyA(t, "Not available: nv50.drv does not take settings (an older driver?).");
+    } else if (po->blind && po->blind <= NV50_PORT_MAX) {
+        sock_name(a, p, (int)po->blind - 1);
+        wsprintfA(t, "No screen was recognised: %s gets at most 1024x768 at 60 Hz.", a);
+    } else if (po->screens < 2) {
+        lstrcpyA(t, "Only one screen is connected.");
+    } else if (!p->cur.secondary && po->primary) {
+        sock_name(a, p, (int)po->primary - 1);
+        wsprintfA(t, "Only %s shows the desktop.", a);
+    } else if (po->secondary) {
+        sock_name(a, p, (int)po->secondary - 1);
+        wsprintfA(t, "Now on %s.", a);
+        if ((third = third_port(po)) != 0) {
+            sock_name(b, p, third - 1);
+            if (b[0] == 'p') b[0] = 'P';
+            wsprintfA(t + lstrlenA(t), " %s stays dark: the card drives two screens.", b);
+        }
+    } else if (po->sec_why == NV50_SEC_NOFIT) {
+        wsprintfA(t, "The second screen stays off: nothing it declares fits %lux%lu.", (DWORD)p->info.fb_width,
+                  (DWORD)p->info.fb_height);
+    } else if (po->sec_why == NV50_SEC_FAILED) {
+        lstrcpyA(t, "The second screen did not come up (debug logs); the primary is fine.");
+    }
+}
+
+/* Output's controls and lines from p->cur and what the ports have. */
+static void show_output(HWND h, struct page *p)
 {
     const struct nv50_settings *s = &p->cur;
     const struct nv50_disp_ports_out *po = &p->ports;
     BOOL disp = ((p->native && p->esc) || p->later) && !p->ports_e;
     BOOL two = disp && po->screens >= 2;
-    char t[240];
+    char t[200];
     int i;
     p->loading = 1;
-    for (i = 0; i < 2; i++) {
+    for (i = 0; i < p->nports; i++) {
         port_label(t, p, i);
         SetDlgItemTextA(h, IDC_PRIM_1 + i, t);
     }
-    CheckRadioButton(h, IDC_PRIM_1, IDC_PRIM_2, s->primary == 2 ? IDC_PRIM_2 : IDC_PRIM_1);
-    CheckRadioButton(h, IDC_SEC_ON, IDC_SEC_OFF, s->secondary ? IDC_SEC_ON : IDC_SEC_OFF);
-    SendDlgItemMessageA(h, IDC_SCALE1, CB_SETCURSEL, (WPARAM)(s->scale1 >= 1 && s->scale1 <= 3 ? s->scale1 - 1 : 0), 0);
-    SendDlgItemMessageA(h, IDC_SCALE2, CB_SETCURSEL, (WPARAM)(s->scale2 >= 1 && s->scale2 <= 3 ? s->scale2 - 1 : 0), 0);
-    CheckRadioButton(h, IDC_VSYNC_APP, IDC_VSYNC_OFF, IDC_VSYNC_APP + (int)(s->vsync <= 2 ? s->vsync : 0));
-    SendDlgItemMessageA(h, IDC_FPS, TBM_SETPOS, TRUE, (LPARAM)pos_of_fps(s->fps_max));
-    fps_value(h, p, s->fps_max);
-    SendDlgItemMessageA(h, IDC_ANISO, CB_SETCURSEL, (WPARAM)aniso_index(s->aniso), 0);
-    SendDlgItemMessageA(h, IDC_FSAA, CB_SETCURSEL, (WPARAM)fsaa_index(s->fsaa), 0);
-    fsaa_note(h, p, s->fsaa);
-    CheckDlgButton(h, IDC_TAA, (s->flags & NV50_FLAG_TAA) ? BST_CHECKED : BST_UNCHECKED);
+    /* the setting, or where the desktop is while that socket has no screen */
+    p->prim_shown = s->primary >= 1 && s->primary <= (u32)p->nports ? s->primary : 1;
+    if (!p->ports_e && po->port[p->prim_shown - 1].screen == NV50_SCREEN_NONE && po->primary >= 1 && po->primary <= (u32)p->nports)
+        p->prim_shown = po->primary;
+    CheckRadioButton(h, IDC_PRIM_1, IDC_PRIM_1 + p->nports - 1, IDC_PRIM_1 + (int)p->prim_shown - 1);
+    CheckDlgButton(h, IDC_SECOND, s->secondary ? BST_CHECKED : BST_UNCHECKED);
 
-    enable(h, IDC_GRP_DISP, disp);
+    enable(h, IDC_GRP_DESK, disp);
     enable(h, IDC_PRIM_LBL, two);
-    enable(h, IDC_PRIM_1, two);                   /* greyed with one screen: it is the primary */
-    enable(h, IDC_PRIM_2, two);
-    enable(h, IDC_SEC_LBL, disp);
-    enable(h, IDC_SEC_ON, disp);
-    enable(h, IDC_SEC_OFF, disp);
-    enable(h, IDC_SCALE1_LBL, disp && po->port[0].screen == NV50_SCREEN_DIGITAL);   /* analog screens never scale */
-    enable(h, IDC_SCALE1, disp && po->port[0].screen == NV50_SCREEN_DIGITAL);
-    enable(h, IDC_SCALE2_LBL, disp && po->port[1].screen == NV50_SCREEN_DIGITAL);
-    enable(h, IDC_SCALE2, disp && po->port[1].screen == NV50_SCREEN_DIGITAL);
+    enable(h, IDC_SCALE_LBL, disp);
+    enable(h, IDC_GRP_SECOND, disp);
+    enable(h, IDC_SECOND, disp);
+    for (i = 0; i < p->nports; i++) {
+        /* greyed with one screen: it is the desktop's */
+        BOOL dig = disp && po->port[i].screen == NV50_SCREEN_DIGITAL && po->port[i].edid;
+        u32 v = scale_of(s, i);
+        enable(h, IDC_PRIM_1 + i, two && po->port[i].screen != NV50_SCREEN_NONE);
+        /* analog screens never scale, nor one without EDID (it gets the mode's own timing) */
+        choose(h, scale_ids[i], !dig ? -1 : v >= 1 && v <= 3 ? (int)v - 1 : 0);
+        enable(h, scale_ids[i], dig);
+    }
     enable(h, IDC_IDENTIFY, p->native && !p->ports_e && po->primary);
-    if (p->later)
-        lstrcpyA(t, "The native display failed this session: applies at the next start.");
-    else if (!p->native || p->ports_e)
-        lstrcpyA(t, "Not available: the VBE path drives the display (the VBIOS chooses).");
-    else if (!p->esc)
-        lstrcpyA(t, "Not available: nv50.drv does not take settings (an older driver?).");
-    else if (po->blind)
-        lstrcpyA(t, "No screen was recognised: port 1 gets both signals, at most 1024x768 at 60 Hz.");
-    else if (s->secondary && po->sec_why == NV50_SEC_NOFIT)
-        wsprintfA(t, "The second screen stays off: nothing it declares fits %lux%lu.", (DWORD)p->info.fb_width,
-                  (DWORD)p->info.fb_height);
-    else if (s->secondary && po->sec_why == NV50_SEC_NOSCREEN)
-        lstrcpyA(t, "The second screen stays off: only one screen is connected.");
-    else if (s->secondary && po->sec_why == NV50_SEC_FAILED)
-        lstrcpyA(t, "The second screen did not come up (debug logs); the primary is fine.");
-    else if (po->primary && po->port[po->primary - 1].head == 0)
-        wsprintfA(t, "Primary: port %lu at %lux%lu, %lu Hz%s.", (DWORD)po->primary,
-                  (DWORD)po->port[po->primary - 1].width, (DWORD)po->port[po->primary - 1].height,
-                  (DWORD)po->port[po->primary - 1].refresh, po->secondary ? "; the second screen shows the same" : "");
-    else
-        lstrcpyA(t, "Applies at once: the desktop mode is set again.");
-    SetDlgItemTextA(h, IDC_DISP_NOTE, t);         /* enabled always: it says why the rest is grey */
+    second_note(t, p, disp);
+    SetDlgItemTextA(h, IDC_SECOND_NOTE, t);       /* enabled always: it says why the rest is grey */
+
+    wsprintfA(t, "Desktop: %lux%lu, %lu bit.", (DWORD)p->info.fb_width, (DWORD)p->info.fb_height, (DWORD)p->info.fb_bpp);
+    if (p->native && !p->ports_e && po->primary >= 1 && po->primary <= NV50_PORT_MAX && po->port[po->primary - 1].width) {
+        const struct nv50_port_info *o = &po->port[po->primary - 1];
+        char sock[16];
+        sock_name(sock, p, (int)po->primary - 1);
+        /* the setting's socket got its screen after the start: the desktop
+         * moves there at the next one (docs/display-policy.md) */
+        if (po->primary != s->primary && s->primary >= 1 && s->primary <= (u32)p->nports &&
+            po->port[s->primary - 1].screen != NV50_SCREEN_NONE) {
+            sock_name(sock, p, (int)s->primary - 1);
+            wsprintfA(t + lstrlenA(t), " At the next start: %s.", sock);
+            sock_name(sock, p, (int)po->primary - 1);
+        }
+        if (sock[0] == 'p') sock[0] = 'P';
+        wsprintfA(t + lstrlenA(t), "\r\n%s shows it as %lux%lu at %lu Hz.", sock, (DWORD)o->width, (DWORD)o->height,
+                  (DWORD)o->refresh);
+    }
+    SetDlgItemTextA(h, IDC_SETUP, t);
+    p->loading = 0;
+}
+
+/* Value i for all games: the user's choice, else the VxD's */
+static u32 all_value(const struct page *p, int i)
+{
+    const struct nv50_profile *a = &p->games->all;
+    return a->set & (1u << i) ? a->v[i] : nv50_profile_get(&p->cur, (u32)i);
+}
+
+/* The list of games, the one shown chosen in it */
+static void show_names(HWND h, const struct page *p)
+{
+    const struct games *g = p->games;
+    int i;
+    SendDlgItemMessageA(h, IDC_GAME, CB_RESETCONTENT, 0, 0);
+    SendDlgItemMessageA(h, IDC_GAME, CB_ADDSTRING, 0, (LPARAM)"All games");
+    for (i = 0; i < g->n; i++) SendDlgItemMessageA(h, IDC_GAME, CB_ADDSTRING, 0, (LPARAM)g->g[i].name);
+    choose(h, IDC_GAME, g->sel + 1);
+}
+
+/* A path into a control one line high, its middle left out if it is too long */
+static void show_path(HWND h, int id, const char *path)
+{
+    char t[MAX_PATH + 8];
+    HWND c = GetDlgItem(h, id);
+    HDC dc = GetDC(c);
+    HGDIOBJ old = SelectObject(dc, (HGDIOBJ)SendMessageA(c, WM_GETFONT, 0, 0));
+    RECT r;
+    GetClientRect(c, &r);
+    lstrcpynA(t, path, MAX_PATH);
+    DrawTextA(dc, t, -1, &r, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX | DT_PATH_ELLIPSIS | DT_MODIFYSTRING);
+    SelectObject(dc, old);
+    ReleaseDC(c, dc);
+    SetWindowTextA(c, t);
+}
+
+/* The game's controls: its values, or those of all games */
+static void show_games(HWND h, struct page *p)
+{
+    const struct games *g = p->games;
+    const struct game *one = g->sel >= 0 ? &g->g[g->sel] : NULL;
+    char t[80], d[64];
+    int i, k;
+    p->loading = 1;
+    if (one) show_path(h, IDC_GAME_PATH, one->path);
+    else SetDlgItemTextA(h, IDC_GAME_PATH, "For every game that has no settings of its own.");
+    enable(h, IDC_GAME_ADD, g->n < (int)NV50_GAMES_MAX);
+    enable(h, IDC_GAME_REMOVE, one != NULL);
+    for (i = 0; i < (int)NV50_PROFILE_N; i++) {
+        SendDlgItemMessageA(h, lists[i].id, CB_RESETCONTENT, 0, 0);
+        if (one) {
+            item_text(d, i, item_index(i, all_value(p, i)));
+            wsprintfA(t, "Default (%s)", d);
+            SendDlgItemMessageA(h, lists[i].id, CB_ADDSTRING, 0, (LPARAM)t);
+        }
+        for (k = 0; k < lists[i].n; k++) {
+            item_text(t, i, k);
+            SendDlgItemMessageA(h, lists[i].id, CB_ADDSTRING, 0, (LPARAM)t);
+        }
+        if (!one) k = item_index(i, all_value(p, i));
+        else k = one->p.set & (1u << i) ? item_index(i, one->p.v[i]) + 1 : 0;
+        choose(h, lists[i].id, k);
+    }
     p->loading = 0;
 }
 
@@ -442,29 +585,36 @@ static int checked(HWND h, int first, int n)
 }
 
 /* Into *s (the VxD's copy now) the controls the user changed against
- * what the page showed (p->cur): a value nvset or another sheet changed
- * meanwhile is kept unless the page changed it too. */
-static void read_controls(HWND h, const struct page *p, struct nv50_settings *s)
+ * what the page showed (p->cur), one function a page: a value nvset or
+ * another page changed meanwhile is kept unless this page changed it too. */
+static void read_output(HWND h, const struct page *p, struct nv50_settings *s)
 {
-    LRESULT sel;
+    int v, i;
+    if ((v = checked(h, IDC_PRIM_1, p->nports)) >= 0 && (u32)v + 1 != p->prim_shown) s->primary = (u32)v + 1;
+    v = IsDlgButtonChecked(h, IDC_SECOND) == BST_CHECKED;
+    if (v != (p->cur.secondary != 0)) s->secondary = v ? NV50_SECONDARY_ON : NV50_SECONDARY_OFF;
+    for (i = 0; i < p->nports; i++) {
+        u32 *f = i == 0 ? &s->scale1 : i == 1 ? &s->scale2 : &s->scale3;
+        if ((v = chosen(h, scale_ids[i], 3)) >= 0 && (u32)v + 1 != scale_of(&p->cur, i)) *f = (u32)v + 1;
+    }
+}
+
+/* The user chose an entry of list i: into the model. */
+static void game_chosen(HWND h, struct page *p, int i)
+{
+    struct games *g = p->games;
+    struct nv50_profile *f = g->sel >= 0 ? &g->g[g->sel].p : &g->all;
+    int own = g->sel >= 0, k = chosen(h, lists[i].id, lists[i].n + own) - own;     /* -1: "Default" */
+    if (k < -own) return;
+    if (k >= 0) f->v[i] = item_value(i, k);
+    if (own ? k >= 0 : f->v[i] != nv50_profile_get(&p->cur, (u32)i)) f->set |= 1u << i;
+    else f->set &= ~(1u << i);
+    if (own) g->g[g->sel].dirty = 1;
+}
+
+static void read_geforce(HWND h, const struct page *p, struct nv50_settings *s)
+{
     int v;
-    if ((v = checked(h, IDC_PRIM_1, 2)) >= 0 && (u32)v + 1 != p->cur.primary) s->primary = (u32)v + 1;
-    if ((v = checked(h, IDC_SEC_ON, 2)) >= 0 && (u32)(v == 0) != p->cur.secondary) s->secondary = v == 0 ? NV50_SECONDARY_ON : NV50_SECONDARY_OFF;
-    sel = SendDlgItemMessageA(h, IDC_SCALE1, CB_GETCURSEL, 0, 0);
-    if (sel >= 0 && sel < 3 && (u32)sel + 1 != p->cur.scale1) s->scale1 = (u32)sel + 1;
-    sel = SendDlgItemMessageA(h, IDC_SCALE2, CB_GETCURSEL, 0, 0);
-    if (sel >= 0 && sel < 3 && (u32)sel + 1 != p->cur.scale2) s->scale2 = (u32)sel + 1;
-    if ((v = checked(h, IDC_VSYNC_APP, 3)) >= 0 && (u32)v != p->cur.vsync) s->vsync = (u32)v;
-    sel = SendDlgItemMessageA(h, IDC_FPS, TBM_GETPOS, 0, 0);
-    if (fps_of_pos(sel) != p->cur.fps_max) s->fps_max = fps_of_pos(sel);
-    s->fps_div = 1;                     /* retired (api.h): the VxD stores 1 */
-    sel = SendDlgItemMessageA(h, IDC_ANISO, CB_GETCURSEL, 0, 0);
-    if (sel >= 0 && sel < 5 && aniso_levels[sel] != p->cur.aniso) s->aniso = aniso_levels[sel];
-    sel = SendDlgItemMessageA(h, IDC_FSAA, CB_GETCURSEL, 0, 0);
-    if (sel >= 0 && sel < 4 && fsaa_levels[sel] != p->cur.fsaa) s->fsaa = fsaa_levels[sel];
-    /* the switch's bit alone, the other bits as the VxD has them */
-    v = IsDlgButtonChecked(h, IDC_TAA) == BST_CHECKED;
-    if (v != ((p->cur.flags & NV50_FLAG_TAA) != 0)) s->flags = v ? s->flags | NV50_FLAG_TAA : s->flags & ~NV50_FLAG_TAA;
     if ((v = checked(h, IDC_FAN_AUTO, 3)) >= 0 && (u32)v != p->cur.fan_mode) s->fan_mode = (u32)v;
     if (IsWindowEnabled(GetDlgItem(h, IDC_FAN_PCT))) {
         BOOL ok = FALSE;
@@ -473,33 +623,14 @@ static void read_controls(HWND h, const struct page *p, struct nv50_settings *s)
     }
 }
 
-static void fill_lists(HWND h, const struct page *p)
-{
-    DWORD f;
-    int i;
-    (void)p;
-    /* the frame limit: arrows one step (5 fps), page up/down 20 fps; ticks
-     * at 30, 60 .. 180 fps (and the ends) */
-    SendDlgItemMessageA(h, IDC_FPS, TBM_SETRANGE, TRUE, MAKELONG(0, FPS_POS_MAX));
-    SendDlgItemMessageA(h, IDC_FPS, TBM_SETLINESIZE, 0, 1);
-    SendDlgItemMessageA(h, IDC_FPS, TBM_SETPAGESIZE, 0, 4);
-    for (f = 30; f < NV50_FPS_MAX_HI; f += 30) SendDlgItemMessageA(h, IDC_FPS, TBM_SETTIC, 0, (LPARAM)pos_of_fps(f));
-    for (i = 0; i < 3; i++) {
-        SendDlgItemMessageA(h, IDC_SCALE1, CB_ADDSTRING, 0, (LPARAM)scale_items[i]);
-        SendDlgItemMessageA(h, IDC_SCALE2, CB_ADDSTRING, 0, (LPARAM)scale_items[i]);
-    }
-    for (i = 0; i < 5; i++) SendDlgItemMessageA(h, IDC_ANISO, CB_ADDSTRING, 0, (LPARAM)aniso_items[i]);
-    for (i = 0; i < 4; i++) SendDlgItemMessageA(h, IDC_FSAA, CB_ADDSTRING, 0, (LPARAM)fsaa_items[i]);
-}
-
-/* The readout from p->fan (THERM_GET): two lines beside the radio buttons */
+/* The readout from p->fan (THERM_GET), beside the radio buttons */
 static void fan_readout(HWND h, const struct page *p)
 {
     char t[160], temp[24];
-    if (p->therm == 0 && p->fan.temp != NV50_THERM_NOTEMP) wsprintfA(temp, "%lu C", (DWORD)p->fan.temp);
+    if (p->therm == 0 && p->fan.temp != NV50_THERM_NOTEMP) wsprintfA(temp, "%lu \xB0" "C", (DWORD)p->fan.temp);
     else lstrcpyA(temp, "no reading");
     if (p->therm == 0 && p->fan.ok)
-        wsprintfA(t, "Temperature: %s\r\nFan: %lu %% (target %lu %%)", temp, (DWORD)p->fan.duty, (DWORD)p->fan.target);
+        wsprintfA(t, "Temperature: %s\r\nFan: %lu %%", temp, (DWORD)p->fan.duty);
     else if (p->therm == 0)
         wsprintfA(t, "Temperature: %s\r\nThe VBIOS drives the fan.", temp);
     else if (p->therm == ERROR_NOT_SUPPORTED)
@@ -509,7 +640,7 @@ static void fan_readout(HWND h, const struct page *p)
     SetDlgItemTextA(h, IDC_FAN_NOTE, t);
 }
 
-/* THERM_GET again, for the timer and after Apply */
+/* THERM_GET again: when the page is shown, on its timer and after Apply */
 static void fan_refresh(HWND h, struct page *p)
 {
     struct nv50_therm_info_out f;
@@ -533,17 +664,17 @@ static void fan_enable(HWND h, const struct page *p)
     enable(h, IDC_FAN_PCT_LBL, on);
 }
 
-/* The radio buttons and the floor from p->cur, the card default from
- * THERM_GET */
+/* The radio buttons and the floor from p->cur, the duty the card starts
+ * with from THERM_GET */
 static void fill_fan(HWND h, struct page *p)
 {
     char t[80];
     int was = p->loading;
     p->loading = 1;
     if (p->therm == 0 && p->fan.ok)
-        wsprintfA(t, "Do &not control (card default, %lu %%)", (DWORD)p->fan.vbios_duty);
+        wsprintfA(t, "Do &not control (stays at %lu %%)", (DWORD)p->fan.vbios_duty);
     else
-        lstrcpyA(t, "Do &not control (card default)");
+        lstrcpyA(t, "Do &not control");
     SetDlgItemTextA(h, IDC_FAN_VBIOS, t);
     CheckRadioButton(h, IDC_FAN_AUTO, IDC_FAN_VBIOS, IDC_FAN_AUTO + (int)(p->cur.fan_mode <= 2 ? p->cur.fan_mode : 0));
     SendDlgItemMessageA(h, IDC_FAN_PCT, EM_LIMITTEXT, 3, 0);
@@ -553,23 +684,56 @@ static void fill_fan(HWND h, struct page *p)
     p->loading = was;
 }
 
+/* "Faster VESA graphics": grey while a switch it needs is off. */
+static void fill_dos(HWND h, struct page *p)
+{
+    const char *off = !switch_on("MiniVDD") ? "MiniVDD" : !switch_on("DosFlip") ? "DosFlip" : NULL;
+    char t[100];
+    p->shadow = switch_on("ShadowLfb");
+    CheckDlgButton(h, IDC_SHADOW, p->shadow ? BST_CHECKED : BST_UNCHECKED);
+    enable(h, IDC_GRP_DOS, !off);
+    enable(h, IDC_SHADOW, !off);
+    if (off) wsprintfA(t, "Not available while the switch %s is 0.", off);
+    else lstrcpyA(t, "Turn it off if a game shows a wrong picture. Applies to the next game.");
+    SetDlgItemTextA(h, IDC_SHADOW_NOTE, t);
+}
+
 static void fill_about(HWND h, const struct page *p)
 {
     const struct nv50_info *i = &p->info;
     const struct nv50_board *b = nv50_board_find(i->pci_id);
-    char t[400], disp[160], rate[24], board[40];
-    rate[0] = 0;
-    if (p->hz) wsprintfA(rate, ", %lu Hz", p->hz);
-    if (p->native)
-        wsprintfA(disp, "native, %lux%lu at %lu bpp on %lux%lu%s", (DWORD)i->fb_width, (DWORD)i->fb_height,
-                  (DWORD)i->fb_bpp, (DWORD)i->disp_out_width, (DWORD)i->disp_out_height, rate);
-    else
-        wsprintfA(disp, "VBE, %lux%lu at %lu bpp%s", (DWORD)i->fb_width, (DWORD)i->fb_height, (DWORD)i->fb_bpp, rate);
-    wsprintfA(t, W98NV50_NAME_STR " " W98NV50_VERSION_STR ": nv50core.vxd API %lu, this page API %lu.\r\n"
-                 "%s%s, GPU NV%02lX, %lu MB VRAM.\r\nDisplay: %s.", (DWORD)i->api_version, (DWORD)NV50CORE_API_VERSION,
-              nv50_board_name(i->pci_id, i->chipset, board, sizeof board), b && b->confirmed ? "" : " (not confirmed)",
-              (DWORD)i->chipset, (DWORD)(i->vram_size >> 20), disp);
+    char t[400], shown[48], board[40];
+    shown[0] = 0;
+    if (p->native && i->disp_out_width && p->hz)
+        wsprintfA(shown, ", shown as %lux%lu at %lu Hz", (DWORD)i->disp_out_width, (DWORD)i->disp_out_height, p->hz);
+    else if (p->hz)
+        wsprintfA(shown, " at %lu Hz", p->hz);
+    wsprintfA(t, W98NV50_NAME_STR " " W98NV50_VERSION_STR "\r\n%s (GPU NV%02lX%s), %lu MB video memory\r\n"
+                 "Desktop %lux%lu, %lu bit%s\r\nDisplay path: %s.",
+              nv50_board_name(i->pci_id, i->chipset, board, sizeof board), (DWORD)i->chipset,
+              b && b->confirmed ? "" : ", not confirmed", (DWORD)(i->vram_size >> 20), (DWORD)i->fb_width,
+              (DWORD)i->fb_height, (DWORD)i->fb_bpp, shown, p->native ? "native" : "VBE");
     SetDlgItemTextA(h, IDC_ABOUT, t);
+}
+
+/* "Copy": About's lines on the clipboard, for a report. */
+static void copy_about(HWND h)
+{
+    HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE | GMEM_DDESHARE, 400);
+    char *t = g ? (char *)GlobalLock(g) : NULL;
+    BOOL ok = FALSE;
+    if (t) {
+        GetDlgItemTextA(h, IDC_ABOUT, t, 398);
+        lstrcatA(t, "\r\n");
+        GlobalUnlock(g);
+        if (OpenClipboard(h)) {
+            EmptyClipboard();
+            ok = SetClipboardData(CF_TEXT, g) != NULL;      /* the clipboard's now */
+            CloseClipboard();
+        }
+    }
+    if (g && !ok) GlobalFree(g);
+    plog("copy: %s", ok ? "on the clipboard" : "failed");
 }
 
 /* GET_INFO, DISP_PORTS and SCANOUT_STATUS again (after an Apply) */
@@ -581,55 +745,320 @@ static void refresh_state(struct page *p)
     memset(&p->ports, 0, sizeof p->ports);
     memset(&sc, 0, sizeof sc);
     e1 = vxd_call(NV50_IOCTL_GET_INFO, NULL, 0, &p->info, sizeof p->info);
+    if (!p->info.fb_width) {                                /* on the VBE path the VxD does not know the mode, Windows does */
+        HDC dc = GetDC(NULL);
+        p->info.fb_width = (u32)GetSystemMetrics(SM_CXSCREEN);
+        p->info.fb_height = (u32)GetSystemMetrics(SM_CYSCREEN);
+        p->info.fb_bpp = (u32)(GetDeviceCaps(dc, BITSPIXEL) * GetDeviceCaps(dc, PLANES));
+        ReleaseDC(NULL, dc);
+    }
     p->ports_e = vxd_call(NV50_IOCTL_DISP_PORTS, NULL, 0, &p->ports, sizeof p->ports);
     e3 = vxd_call(NV50_IOCTL_SCANOUT_STATUS, NULL, 0, &sc, sizeof sc);
     p->hz = !e3 && sc.frame_us ? (1000000u + sc.frame_us / 2) / sc.frame_us : 0;
     p->native = !e1 && (p->info.core_flags & NV50_COREF_NATIVE_DISP) && p->info.disp_state == NV50_DISPS_UP;
     p->later = !e1 && (p->info.core_flags & NV50_COREF_NATIVE_DISP) && p->info.disp_state == NV50_DISPS_FAILED;
     plog("page: GET_INFO %lu (API %lu, disp state %lu, screens %lx, heads %lx), DISP_PORTS %lu (%lu screen(s), primary "
-         "port %lu, secondary port %lu, why %lu; port 1 %s \"%s\", port 2 %s \"%s\"), SCANOUT_STATUS %lu (%lu Hz)", e1,
+         "port %lu, secondary port %lu, why %lu; port 1 %s \"%s\", port 2 %s \"%s\", port 3 %s \"%s\"), SCANOUT_STATUS %lu (%lu Hz)", e1,
          (DWORD)p->info.api_version, (DWORD)p->info.disp_state, (DWORD)p->info.disp_screens, (DWORD)p->info.disp_heads,
          p->ports_e, (DWORD)p->ports.screens, (DWORD)p->ports.primary, (DWORD)p->ports.secondary, (DWORD)p->ports.sec_why,
          screen_word(p->ports.port[0].screen), (const char *)p->ports.port[0].name, screen_word(p->ports.port[1].screen),
-         (const char *)p->ports.port[1].name, e3, p->hz);
+         (const char *)p->ports.port[1].name, !p->ports_e && port_there(&p->ports, 2) ? screen_word(p->ports.port[2].screen) : "none",
+         (const char *)p->ports.port[2].name, e3, p->hz);
+}
+
+static void init_output(HWND h, struct page *p)
+{
+    int i, created = 0;
+    HDC dc = display_dc(&created);
+    p->esc = dc != NULL;
+    if (dc) display_dc_done(dc, created);
+    p->nports = GetDlgItem(h, IDC_PRIM_3) ? 3 : 2;      /* as the template has them (sheet_addpages) */
+    plog("Output: primary %lu, secondary %lu, scaling %s/%s/%s; native %d (failed this session %d), escape %s%s",
+         (DWORD)p->cur.primary, (DWORD)p->cur.secondary, name_of(scale_names, 4, p->cur.scale1),
+         name_of(scale_names, 4, p->cur.scale2), name_of(scale_names, 4, p->cur.scale3), p->native, p->later,
+         p->esc ? "yes" : "no", created ? " (on the data object's device)" : "");
+    for (i = 0; i < p->nports; i++) fill(h, scale_ids[i], scale_items, 3);
+    show_output(h, p);
+}
+
+/* ------------------------------------------------- settings for one game */
+
+/* A string value into t[size], empty when it is not there */
+static void reg_text(HKEY k, const char *name, char *t, DWORD size)
+{
+    DWORD type = 0, n = size;
+    memset(t, 0, size);
+    if (RegQueryValueExA(k, name, NULL, &type, (BYTE *)t, &n) || type != REG_SZ) t[0] = 0;
+    t[size - 1] = 0;
+}
+
+static const char *file_part(const char *path)
+{
+    const char *f = path;
+    for (; *path; path++)
+        if (*path == '\\') f = path + 1;
+    return f;
+}
+
+/* A new game's place in the list, which is sorted by name */
+static struct game *game_insert(struct games *g, const char *name)
+{
+    int i = g->n++;
+    for (; i > 0 && lstrcmpiA(g->g[i - 1].name, name) > 0; i--) g->g[i] = g->g[i - 1];
+    memset(&g->g[i], 0, sizeof g->g[i]);
+    lstrcpynA(g->g[i].name, name, NAME_MAX);
+    return &g->g[i];
+}
+
+static void games_load(struct games *g)
+{
+    char sub[16], path[MAX_PATH], name[NAME_MAX];
+    HKEY games, k;
+    DWORD i, n;
+    LONG e;
+    if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, NV50_GAMES_KEY, 0, KEY_READ, &games)) return;
+    for (i = 0; i < NV50_GAMES_MAX; i++) {
+        n = sizeof sub;
+        if ((e = RegEnumKeyExA(games, i, sub, &n, NULL, NULL, NULL, NULL)) == ERROR_NO_MORE_ITEMS) break;
+        if (e || RegOpenKeyExA(games, sub, 0, KEY_READ, &k)) continue;
+        reg_text(k, "Path", path, sizeof path);
+        reg_text(k, "Name", name, sizeof name);
+        if (path[0]) {
+            struct game *o = game_insert(g, name[0] ? name : file_part(path));
+            lstrcpyA(o->key, sub);
+            lstrcpyA(o->path, path);
+            for (n = 0; n < NV50_PROFILE_N; n++) {
+                DWORD type = 0, size = 63;
+                BYTE b[64];
+                if (!RegQueryValueExA(k, nv50_profile_name(n), NULL, &type, b, &size) &&
+                    nv50_settings_reg_parse(type, b, size, &o->p.v[n]))
+                    o->p.set |= 1u << n;
+            }
+        }
+        RegCloseKey(k);
+    }
+    RegCloseKey(games);
+    plog("Games: %d game(s) with settings of their own", g->n);
+}
+
+/* One game into its key, a free one (0000 on) when it is new */
+static LONG game_store(HKEY games, struct game *o)
+{
+    DWORD i, how;
+    HKEY k;
+    LONG e;
+    if (o->key[0]) {
+        e = RegCreateKeyExA(games, o->key, 0, NULL, 0, KEY_WRITE, NULL, &k, NULL);
+    } else {
+        for (i = 0;; i++) {
+            wsprintfA(o->key, "%04lu", i);
+            e = RegCreateKeyExA(games, o->key, 0, NULL, 0, KEY_WRITE, NULL, &k, &how);
+            if (e || how == REG_CREATED_NEW_KEY) break;
+            RegCloseKey(k);
+        }
+        if (e) o->key[0] = 0;
+    }
+    if (e) return e;
+    e = RegSetValueExA(k, "Path", 0, REG_SZ, (const BYTE *)o->path, (DWORD)lstrlenA(o->path) + 1);
+    if (!e) e = RegSetValueExA(k, "Name", 0, REG_SZ, (const BYTE *)o->name, (DWORD)lstrlenA(o->name) + 1);
+    for (i = 0; i < NV50_PROFILE_N && !e; i++) {
+        DWORD v = o->p.v[i];
+        if (o->p.set & (1u << i)) e = RegSetValueExA(k, nv50_profile_name(i), 0, REG_DWORD, (const BYTE *)&v, sizeof v);
+        else RegDeleteValueA(k, nv50_profile_name(i));
+    }
+    RegCloseKey(k);
+    plog("apply Games: key %s \"%s\" %s: own values %lx (error %ld)", o->key, o->name, o->path, (DWORD)o->p.set, e);
+    return e;
+}
+
+/* The games removed, added and changed, into the registry. What an error
+ * leaves is tried again at the next Apply. */
+static LONG games_store(struct games *g)
+{
+    HKEY games;
+    LONG e = 0;
+    int i, work = g->ngone;
+    for (i = 0; i < g->n; i++) work |= g->g[i].dirty;
+    if (!work) return 0;
+    if ((e = RegCreateKeyExA(HKEY_LOCAL_MACHINE, NV50_GAMES_KEY, 0, NULL, 0, KEY_ALL_ACCESS, NULL, &games, NULL)) != 0) return e;
+    while (g->ngone && !e) {
+        e = RegDeleteKeyA(games, g->gone[g->ngone - 1]);
+        plog("apply Games: key %s removed (error %ld)", g->gone[g->ngone - 1], e);
+        if (e == ERROR_FILE_NOT_FOUND) e = 0;
+        if (!e) g->ngone--;
+    }
+    for (i = 0; i < g->n && !e; i++)
+        if (g->g[i].dirty && !(e = game_store(games, &g->g[i]))) g->g[i].dirty = 0;
+    RegCloseKey(games);
+    return e;
+}
+
+/* The product's name from the EXE's version block, FALSE without one */
+static BOOL product_name(char *t, const char *path)
+{
+    typedef DWORD (WINAPI *size_fn)(LPCSTR, LPDWORD);
+    typedef BOOL (WINAPI *info_fn)(LPCSTR, DWORD, DWORD, LPVOID);
+    typedef BOOL (WINAPI *query_fn)(LPCVOID, LPCSTR, LPVOID *, PUINT);
+    HMODULE m = LoadLibraryA("VERSION.DLL");
+    size_fn size = m ? (size_fn)(void *)GetProcAddress(m, "GetFileVersionInfoSizeA") : NULL;
+    info_fn info = m ? (info_fn)(void *)GetProcAddress(m, "GetFileVersionInfoA") : NULL;
+    query_fn query = m ? (query_fn)(void *)GetProcAddress(m, "VerQueryValueA") : NULL;
+    DWORD n, zero;
+    void *b = NULL;
+    char sub[60];
+    const char *v;
+    WORD *tr;
+    UINT len;
+    t[0] = 0;
+    if (size && info && query && (n = size(path, &zero)) != 0 && (b = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, n)) != NULL &&
+        info(path, 0, n, b) && query(b, "\\VarFileInfo\\Translation", (void **)&tr, &len) && len >= 4) {
+        wsprintfA(sub, "\\StringFileInfo\\%04x%04x\\ProductName", tr[0], tr[1]);
+        if (query(b, sub, (void **)&v, &len) && len) {
+            while (*v == ' ') v++;
+            lstrcpynA(t, v, NAME_MAX);
+        }
+    }
+    if (b) HeapFree(GetProcessHeap(), 0, b);
+    if (m) FreeLibrary(m);
+    return t[0] != 0;
+}
+
+/* The name to begin with: the product's, else the folder's, else (a
+ * program in a drive's root) the file's */
+static void propose_name(char *t, const char *path)
+{
+    char dir[MAX_PATH];
+    if (product_name(t, path)) return;
+    lstrcpyA(dir, path);
+    if (file_part(dir) > dir) dir[file_part(dir) - dir - 1] = 0;
+    lstrcpynA(t, file_part(dir) > dir ? file_part(dir) : file_part(path), NAME_MAX);
+}
+
+/* The dialog after the choice of the EXE. lp: the new game, its path and
+ * a name to begin with filled in */
+static INT_PTR CALLBACK name_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
+{
+    struct game *o = (struct game *)GetWindowLongA(h, DWL_USER);
+    char *t;
+    int i;
+    switch (msg) {
+    case WM_INITDIALOG:
+        o = (struct game *)lp;
+        SetWindowLongA(h, DWL_USER, (LONG)lp);
+        show_path(h, IDC_ADD_PATH, o->path);
+        SendDlgItemMessageA(h, IDC_ADD_NAME, EM_LIMITTEXT, NAME_MAX - 1, 0);
+        SetDlgItemTextA(h, IDC_ADD_NAME, o->name);
+        SendDlgItemMessageA(h, IDC_ADD_NAME, EM_SETSEL, 0, -1);
+        SetFocus(GetDlgItem(h, IDC_ADD_NAME));
+        return FALSE;
+    case WM_COMMAND:
+        if (LOWORD(wp) == IDC_ADD_NAME && HIWORD(wp) == EN_CHANGE && o) {
+            GetDlgItemTextA(h, IDC_ADD_NAME, o->name, NAME_MAX);
+            for (t = o->name; *t == ' '; t++) {}
+            enable(h, IDOK, *t != 0);
+            for (i = 0; t[i]; i++) o->name[i] = t[i];       /* without the blanks before it */
+            o->name[i] = 0;
+        } else if (LOWORD(wp) == IDOK || LOWORD(wp) == IDCANCEL) {
+            EndDialog(h, LOWORD(wp));
+        } else {
+            break;
+        }
+        return TRUE;
+    }
+    return FALSE;
+}
+
+/* "Add game...": the EXE, then its name. TRUE when the model changed. */
+static BOOL game_add(HWND h, struct page *p)
+{
+    typedef BOOL (WINAPI *open_fn)(LPOPENFILENAMEA);
+    struct games *g = p->games;
+    HMODULE m = LoadLibraryA("COMDLG32.DLL");
+    open_fn open = m ? (open_fn)(void *)GetProcAddress(m, "GetOpenFileNameA") : NULL;
+    char file[MAX_PATH];
+    struct game o, *n;
+    OPENFILENAMEA of;
+    BOOL ok;
+    DWORD len;
+    int i;
+    memset(&of, 0, sizeof of);
+    memset(&o, 0, sizeof o);
+    file[0] = 0;
+    of.lStructSize = OPENFILENAME_SIZE_VERSION_400A;        /* Windows 98 takes no other */
+    of.hwndOwner = GetParent(h);
+    of.lpstrFilter = "Programs (*.exe)\0*.exe\0";
+    of.lpstrFile = file;
+    of.nMaxFile = sizeof file;
+    of.lpstrTitle = "Add game";
+    of.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR;
+    ok = open && open(&of);
+    if (m) FreeLibrary(m);
+    if (!ok) return FALSE;
+    /* the form in which Windows reports a running program */
+    len = GetLongPathNameA(file, o.path, sizeof o.path);
+    if (!len || len >= sizeof o.path) lstrcpyA(o.path, file);
+    for (i = 0; i < g->n; i++)
+        if (nv50_path_same(g->g[i].path, o.path)) {         /* there already: shown */
+            g->sel = i;
+            return FALSE;
+        }
+    propose_name(o.name, o.path);
+    if (DialogBoxParamA(g_inst, MAKEINTRESOURCEA(IDD_ADDGAME), GetParent(h), name_proc, (LPARAM)&o) != IDOK) return FALSE;
+    n = game_insert(g, o.name);
+    lstrcpyA(n->path, o.path);
+    n->dirty = 1;
+    g->sel = (int)(n - g->g);
+    return TRUE;
+}
+
+static void game_remove(struct games *g)
+{
+    int i = g->sel;
+    if (i < 0) return;
+    if (g->g[i].key[0]) lstrcpyA(g->gone[g->ngone++], g->g[i].key);
+    for (g->n--; i < g->n; i++) g->g[i] = g->g[i + 1];
+    g->sel = -1;
 }
 
 static void page_init(HWND h, struct page *p)
 {
-    DWORD e2;
-    int created = 0;
-    HDC dc;
-    memset(&p->cur, 0, sizeof p->cur);
-    memset(&p->fan, 0, sizeof p->fan);
+    DWORD e;
     refresh_state(p);
-    e2 = vxd_call(NV50_IOCTL_SETTINGS_GET, NULL, 0, &p->cur, sizeof p->cur);
-    p->therm = vxd_call(NV50_IOCTL_THERM_GET, NULL, 0, &p->fan, sizeof p->fan);
-    dc = display_dc(&created);
-    p->esc = dc != NULL;
-    if (dc) display_dc_done(dc, created);
-    plog("page: SETTINGS_GET %lu (gen %lu: primary %lu, secondary %lu, scaling %s/%s, vsync %s, fps %lu (0 none)), THERM_GET %lu; "
-         "native %d (failed this session %d), escape %s%s", e2, (DWORD)p->cur.gen, (DWORD)p->cur.primary,
-         (DWORD)p->cur.secondary, name_of(scale_names, 4, p->cur.scale1), name_of(scale_names, 4, p->cur.scale2),
-         name_of(vsync_names, 3, p->cur.vsync), (DWORD)p->cur.fps_max, p->therm, p->native, p->later,
-         p->esc ? "yes" : "no", created ? " (on the data object's device)" : "");
-    if (e2) {
+    e = vxd_call(NV50_IOCTL_SETTINGS_GET, NULL, 0, &p->cur, sizeof p->cur);
+    plog("page %s: SETTINGS_GET %lu (gen %lu)", p->def->title, e, (DWORD)p->cur.gen);
+    if (e) {
         /* nothing to show: the defaults, and Apply will try again */
         p->cur.primary = 1;
-        p->cur.scale1 = p->cur.scale2 = NV50_SCALE_CENTRE;
+        p->cur.scale1 = p->cur.scale2 = p->cur.scale3 = NV50_SCALE_CENTRE;
         p->cur.fps_div = 1;
     }
-    fill_lists(h, p);
-    fill_fan(h, p);
-    fill_about(h, p);
-    show(h, p);
+    switch (p->def->id) {
+    case IDD_OUTPUT:
+        init_output(h, p);
+        break;
+    case IDD_GAMES:
+        p->games = (struct games *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof *p->games);
+        if (!p->games) break;
+        p->games->sel = -1;
+        games_load(p->games);
+        show_names(h, p);
+        show_games(h, p);
+        break;
+    default:
+        p->therm = vxd_call(NV50_IOCTL_THERM_GET, NULL, 0, &p->fan, sizeof p->fan);
+        fill_fan(h, p);
+        fill_dos(h, p);
+        fill_about(h, p);
+    }
+    p->loading = 0;
 }
 
-static void complain(HWND h, const char *text)
+static void complain(HWND h, const struct page *p, const char *text)
 {
-    MessageBoxA(GetParent(h), text, "GeForce", MB_OK | MB_ICONEXCLAMATION);
+    MessageBoxA(GetParent(h), text, p->def->title, MB_OK | MB_ICONEXCLAMATION);
 }
 
-/* "Identify ports": a large port number on each screen for 3 s
+/* "Identify": a large port number on each screen for 3 s
  * (DISP_IDENTIFY: each head points at a picture of its port's number,
  * the desktop comes back on the timer) */
 static void identify(HWND h, struct page *p, int on)
@@ -643,7 +1072,7 @@ static void identify(HWND h, struct page *p, int on)
     plog("identify: %s -> %lu", on ? "on" : "off", e);
     if (on) {
         if (e) {
-            complain(h, "The ports cannot be shown now (the native display is not up).");
+            complain(h, p, "The ports cannot be shown now (the native display is not up).");
             return;
         }
         p->ident = 1;
@@ -655,18 +1084,17 @@ static void identify(HWND h, struct page *p, int on)
 }
 
 /* A screen plugged in or pulled while Windows runs: DISP_RESCAN looks at
- * the ports again (not the primary's), when the page is shown and every
- * RESCAN_TICKS readouts while it is. What changed shows in the port
+ * the ports again (not the primary's), when Output is shown and every
+ * RESCAN_MS while it is. What changed shows in the port
  * labels at once; when the second screen is wanted and the mode up was
  * set with other screens, nv50.drv sets it again (the settings escape,
  * as after an Apply), unless the page has changes the user has not
  * applied yet (Apply does it then). An older nv50core.vxd answers an
  * error and nothing happens. */
-#define RESCAN_TICKS 4
 static void rescan(HWND h, struct page *p)
 {
     struct nv50_disp_rescan_out rs;
-    char t[240];
+    char t[100];
     DWORD e;
     int i, r = 0, want;
     if (!p->native || p->ident) return;
@@ -683,188 +1111,250 @@ static void rescan(HWND h, struct page *p)
     plog("rescan: changed %lu, stale %lu, %lu screen(s); NV50_ESC_SETTINGS -> %d", (DWORD)rs.changed, (DWORD)rs.stale,
          (DWORD)rs.screens, r);
     refresh_state(p);
-    fill_about(h, p);
     if (!p->dirty) {
-        show(h, p);
+        show_output(h, p);
     } else {
-        for (i = 0; i < 2; i++) {       /* the labels only: the user's choices stay */
+        for (i = 0; i < p->nports; i++) {       /* the labels only: the user's choices stay */
             port_label(t, p, i);
             SetDlgItemTextA(h, IDC_PRIM_1 + i, t);
         }
     }
 }
 
+/* Output's second half of an Apply, when a display setting changed from
+ * *now to *stored: nv50.drv sets the mode again. FALSE when it could not. */
+static BOOL apply_display(HWND h, struct page *p, const struct nv50_settings *now, const struct nv50_settings *stored)
+{
+    struct nv50_settings got = *stored, back;
+    char t[400];
+    DWORD e;
+    int r = settings_escape();
+    plog("apply: NV50_ESC_SETTINGS -> %d", r);
+    if (r <= 0) {
+        /* nv50.drv stored the old values again itself (-1, -2); without
+         * the escape (0) they are still the new ones: store the old
+         * ones here, then read back what the VxD has */
+        if (r == 0) {
+            back = got;
+            back.primary = now->primary;
+            back.secondary = now->secondary;
+            back.scale1 = now->scale1;
+            back.scale2 = now->scale2;
+            back.scale3 = now->scale3;
+            e = vxd_call(NV50_IOCTL_SETTINGS_SET, &back, sizeof back, &got, sizeof got);
+            plog("apply: the display settings back: SETTINGS_SET %lu", e);
+        }
+        e = vxd_call(NV50_IOCTL_SETTINGS_GET, NULL, 0, &got, sizeof got);
+        if (!e) p->cur = got;
+        refresh_state(p);               /* -2: the native path is gone, what the page offers changes */
+        show_output(h, p);
+        complain(h, p, r == -2 ? "The display engine failed with the new display settings. The previous ones are "
+                              "stored again; the desktop runs on the VBE path until the next DOS box or "
+                              "settings change brings the native path back, or Windows restarts. "
+                              "debugcon.log and serial.log have the reasons."
+                    : r == -1 ? "The display could not be set with the new display settings; the previous ones "
+                                "are back. debugcon.log has nv50.drv's reasons."
+                              : "nv50.drv did not take the new display settings; the previous ones are back.");
+        return FALSE;
+    }
+    refresh_state(p);
+    if ((r - 1) & NV50_ESCS_NEXTBOOT) {
+        char sock[16];
+        sock_name(sock, p, (int)got.primary - 1);
+        wsprintfA(t, "The screen on %s cannot show the current desktop mode (%lux%lu). The choice is saved: at "
+                     "the next start the desktop comes up on %s, in 640x480 at 60 Hz if it must, and you can "
+                     "pick a mode it takes.", sock, (DWORD)p->info.fb_width, (DWORD)p->info.fb_height, sock);
+        complain(h, p, t);
+    }
+    return TRUE;
+}
+
 /* PSN_APPLY: TRUE when the page may close. */
 static BOOL apply(HWND h, struct page *p)
 {
-    struct nv50_settings now, want, got, back;
-    char t[400];
+    struct nv50_settings now, want, got;
+    char t[120];
     DWORD e;
-    int r, r2, display;
+    int v;
     if (!p->dirty) return TRUE;
     memset(&now, 0, sizeof now);
     if ((e = vxd_call(NV50_IOCTL_SETTINGS_GET, NULL, 0, &now, sizeof now)) != 0) {
-        plog("apply: SETTINGS_GET error %lu", e);
+        plog("apply %s: SETTINGS_GET error %lu", p->def->title, e);
         wsprintfA(t, "nv50core.vxd did not answer (error %lu); nothing was changed.", e);
-        complain(h, t);
+        complain(h, p, t);
         return FALSE;
     }
     want = now;
-    read_controls(h, p, &want);
+    switch (p->def->id) {
+    case IDD_OUTPUT: read_output(h, p, &want); break;
+    case IDD_GAMES:
+        if (!p->games) return TRUE;
+        if ((e = (DWORD)games_store(p->games)) != 0) {
+            wsprintfA(t, "The registry did not take the settings of a game (error %lu).", e);
+            complain(h, p, t);
+            return FALSE;
+        }
+        nv50_profile_apply(&p->games->all, &now, &want);
+        break;
+    default:
+        read_geforce(h, p, &want);
+        /* the registry first: at every SETTINGS_SET, one that changes
+         * nothing too, the VxD reads its switches again */
+        v = IsDlgButtonChecked(h, IDC_SHADOW) == BST_CHECKED;
+        if (v != p->shadow) {
+            e = (DWORD)switch_set("ShadowLfb", (DWORD)v);
+            plog("apply %s: ShadowLfb %d written (error %lu)", p->def->title, v, e);
+            if (e) {
+                wsprintfA(t, "The registry did not take the switch for DOS games (error %lu); nothing was changed.", e);
+                complain(h, p, t);
+                return FALSE;
+            }
+            p->shadow = v;
+        }
+    }
     memset(&got, 0, sizeof got);
     if ((e = vxd_call(NV50_IOCTL_SETTINGS_SET, &want, sizeof want, &got, sizeof got)) != 0) {
-        plog("apply: SETTINGS_SET error %lu", e);
-        wsprintfA(t, "nv50core.vxd refused the settings (error %lu); nothing was changed.", e);
-        complain(h, t);
+        plog("apply %s: SETTINGS_SET error %lu", p->def->title, e);
+        wsprintfA(t, "nv50core.vxd refused the settings (error %lu).", e);
+        complain(h, p, t);
         return FALSE;
     }
-    plog("apply: SETTINGS_SET gen %lu -> %lu: primary %lu, secondary %lu, scaling %s/%s, vsync %s, fps %lu (0 none), fan mode %lu "
-         "at %lu %%, anisotropy %lu, fsaa %lu, taa %s", (DWORD)now.gen, (DWORD)got.gen, (DWORD)got.primary,
+    plog("apply %s: SETTINGS_SET gen %lu -> %lu: primary %lu, secondary %lu, scaling %s/%s/%s, vsync %s, fps %lu (0 none), fan mode %lu "
+         "at %lu %%, anisotropy %lu, fsaa %lu, taa %s", p->def->title, (DWORD)now.gen, (DWORD)got.gen, (DWORD)got.primary,
          (DWORD)got.secondary, name_of(scale_names, 4, got.scale1), name_of(scale_names, 4, got.scale2),
-         name_of(vsync_names, 3, got.vsync), (DWORD)got.fps_max, (DWORD)got.fan_mode, (DWORD)got.fan_fixed,
+         name_of(scale_names, 4, got.scale3), name_of(vsync_names, 3, got.vsync), (DWORD)got.fps_max, (DWORD)got.fan_mode, (DWORD)got.fan_fixed,
          (DWORD)got.aniso, (DWORD)got.fsaa, got.flags & NV50_FLAG_TAA ? "on" : "off");
     p->cur = got;
     p->dirty = 0;
-    fan_refresh(h, p);
-    fill_fan(h, p);                     /* what the VxD stored: a floor below the minimum shows raised */
-    display = got.primary != now.primary || got.secondary != now.secondary || got.scale1 != now.scale1 ||
-              got.scale2 != now.scale2;
-    if (display) {
-        r = settings_escape();
-        plog("apply: NV50_ESC_SETTINGS -> %d", r);
-        if (r <= 0) {
-            /* nv50.drv stored the old values again itself (-1, -2); without
-             * the escape (0) they are still the new ones: store the old
-             * ones here, then read back what the VxD has */
-            if (r == 0) {
-                back = got;
-                back.primary = now.primary;
-                back.secondary = now.secondary;
-                back.scale1 = now.scale1;
-                back.scale2 = now.scale2;
-                e = vxd_call(NV50_IOCTL_SETTINGS_SET, &back, sizeof back, &got, sizeof got);
-                plog("apply: the display settings back: SETTINGS_SET %lu", e);
-            }
-            e = vxd_call(NV50_IOCTL_SETTINGS_GET, NULL, 0, &got, sizeof got);
-            if (!e) p->cur = got;
-            if (r == -2) {
-                /* the native path is gone until a restart: what the page offers changes */
-                r2 = (int)vxd_call(NV50_IOCTL_GET_INFO, NULL, 0, &p->info, sizeof p->info);
-                (void)r2;
-            }
-            refresh_state(p);
-            fill_about(h, p);
-            show(h, p);
-            complain(h, r == -2 ? "The display engine failed with the new display settings. The previous ones are "
-                                  "stored again; the desktop runs on the VBE path until the next DOS box or "
-                                  "settings change brings the native path back, or Windows restarts. "
-                                  "debugcon.log and serial.log have the reasons."
-                        : r == -1 ? "The display could not be set with the new display settings; the previous ones "
-                                    "are back. debugcon.log has nv50.drv's reasons."
-                                  : "nv50.drv did not take the new display settings; the previous ones are back.");
-            return FALSE;
-        }
-        refresh_state(p);
-        fill_about(h, p);
-        if ((r - 1) & NV50_ESCS_NEXTBOOT) {
-            wsprintfA(t, "The screen on port %lu cannot show the current desktop mode (%lux%lu). The choice is saved: at "
-                         "the next start the desktop comes up on port %lu, in 640x480 at 60 Hz if it must, and you can "
-                         "pick a mode it takes.", (DWORD)got.primary, (DWORD)p->info.fb_width, (DWORD)p->info.fb_height,
-                      (DWORD)got.primary);
-            complain(h, t);
-        }
+    switch (p->def->id) {
+    case IDD_OUTPUT:
+        if ((got.primary != now.primary || got.secondary != now.secondary || got.scale1 != now.scale1 ||
+             got.scale2 != now.scale2 || got.scale3 != now.scale3) && !apply_display(h, p, &now, &got)) return FALSE;
+        show_output(h, p);
+        break;
+    case IDD_GAMES:
+        p->games->all.set = 0;
+        show_games(h, p);
+        break;
+    default:
+        fan_refresh(h, p);
+        fill_fan(h, p);                 /* what the VxD stored: a floor below the minimum shows raised */
     }
-    show(h, p);
     return TRUE;
+}
+
+/* The user changed a control: Apply becomes available. */
+static void changed(HWND h, struct page *p)
+{
+    p->dirty = 1;
+    SendMessageA(GetParent(h), PSM_CHANGED, (WPARAM)h, 0);
+}
+
+/* The page is shown: what may have changed since is read again, and
+ * SHOWN_TIMER runs until another page is. */
+static void page_shown(HWND h, struct page *p)
+{
+    UINT ms = 0;
+    if (p->def->id == IDD_OUTPUT) {
+        rescan(h, p);
+        ms = RESCAN_MS;
+    } else if (p->def->id == IDD_GEFORCE) {
+        refresh_state(p);               /* Output may have set another mode */
+        fill_about(h, p);
+        fan_refresh(h, p);
+        ms = FAN_MS;
+    }
+    if (ms && !p->timer && SetTimer(h, SHOWN_TIMER, ms, NULL)) p->timer = 1;
+}
+
+static void page_hidden(HWND h, struct page *p)
+{
+    if (p->timer) KillTimer(h, SHOWN_TIMER);
+    p->timer = 0;
+    identify(h, p, 0);
 }
 
 static INT_PTR CALLBACK page_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 {
     struct page *p = (struct page *)GetWindowLongA(h, DWL_USER);
-    switch (msg) {
-    case WM_INITDIALOG:
+    if (msg == WM_INITDIALOG) {
         p = (struct page *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof *p);
         SetWindowLongA(h, DWL_USER, (LONG)p);
         if (!p) {
             plog("page: no memory");
             return TRUE;
         }
+        p->def = (const struct page_def *)((const PROPSHEETPAGEA *)lp)->lParam;
         p->loading = 1;
         page_init(h, p);
         return TRUE;
+    }
+    if (!p) return FALSE;
+    switch (msg) {
     case WM_COMMAND: {
         WORD id = LOWORD(wp), code = HIWORD(wp);
-        if (!p || p->loading) break;
+        if (p->loading || !lp) break;
         if (code == BN_CLICKED && id == IDC_IDENTIFY) {
             identify(h, p, 1);
             break;
         }
+        if (code == BN_CLICKED && id == IDC_COPY) {
+            copy_about(h);
+            break;
+        }
+        if (p->def->id == IDD_GAMES) {
+            int i;
+            if (!p->games) break;
+            if (code == CBN_SELCHANGE && id == IDC_GAME) {
+                if ((i = chosen(h, IDC_GAME, p->games->n + 1)) >= 0) p->games->sel = i - 1;
+                show_games(h, p);
+                break;
+            }
+            if (code == BN_CLICKED && (id == IDC_GAME_ADD || id == IDC_GAME_REMOVE)) {
+                BOOL new = id == IDC_GAME_REMOVE || game_add(h, p);
+                if (id == IDC_GAME_REMOVE) game_remove(p->games);
+                show_names(h, p);
+                show_games(h, p);
+                /* the button with the focus may be grey now */
+                SendMessageA(h, WM_NEXTDLGCTL, (WPARAM)GetDlgItem(h, IDC_GAME), TRUE);
+                if (new) changed(h, p);
+                break;
+            }
+            if (code != CBN_SELCHANGE) break;
+            for (i = 0; i < (int)NV50_PROFILE_N; i++)
+                if (lists[i].id == id) game_chosen(h, p, i);
+        }
         if (code == BN_CLICKED && id >= IDC_FAN_AUTO && id <= IDC_FAN_VBIOS) fan_enable(h, p);
-        if (code == CBN_SELCHANGE && id == IDC_FSAA) {
-            LRESULT sel = SendDlgItemMessageA(h, IDC_FSAA, CB_GETCURSEL, 0, 0);
-            fsaa_note(h, p, sel >= 0 && sel < 4 ? fsaa_levels[sel] : 0);
-        }
-        if ((code == BN_CLICKED && ((id >= IDC_PRIM_1 && id <= IDC_SEC_OFF) || (id >= IDC_VSYNC_APP && id <= IDC_VSYNC_OFF) ||
-                                    (id >= IDC_FAN_AUTO && id <= IDC_FAN_VBIOS) || id == IDC_TAA)) ||
-            (code == CBN_SELCHANGE && (id == IDC_SCALE1 || id == IDC_SCALE2 || id == IDC_ANISO || id == IDC_FSAA)) ||
-            (code == EN_CHANGE && id == IDC_FAN_PCT)) {
-            p->dirty = 1;
-            SendMessageA(GetParent(h), PSM_CHANGED, (WPARAM)h, 0);
-        }
+        /* every other button, every list and the fan's edit is a setting */
+        if (code == BN_CLICKED || code == CBN_SELCHANGE || (code == EN_CHANGE && id == IDC_FAN_PCT)) changed(h, p);
         break;
     }
-    case WM_HSCROLL:                    /* the frame limit's trackbar moved */
-        if (p && !p->loading && lp && GetDlgCtrlID((HWND)lp) == IDC_FPS) {
-            DWORD fps = fps_of_pos(SendDlgItemMessageA(h, IDC_FPS, TBM_GETPOS, 0, 0));
-            fps_value(h, p, fps);
-            if (fps != p->cur.fps_max && !p->dirty) {
-                p->dirty = 1;
-                SendMessageA(GetParent(h), PSM_CHANGED, (WPARAM)h, 0);
-            }
-        }
-        break;
     case WM_TIMER:
-        if (p && wp == IDENT_TIMER) identify(h, p, 0);
-        if (p && wp == FAN_TIMER) {
-            fan_refresh(h, p);
-            if (++p->rescan_tick >= RESCAN_TICKS) {
-                p->rescan_tick = 0;
-                rescan(h, p);
-            }
-        }
+        if (wp == IDENT_TIMER) identify(h, p, 0);
+        else if (wp == SHOWN_TIMER && p->def->id == IDD_OUTPUT) rescan(h, p);
+        else if (wp == SHOWN_TIMER) fan_refresh(h, p);
         break;
-    case WM_NOTIFY: {
-        const NMHDR *nm = (const NMHDR *)lp;
-        switch (nm->code) {
+    case WM_NOTIFY:
+        switch (((const NMHDR *)lp)->code) {
         case PSN_APPLY:
-            if (p) identify(h, p, 0);
-            SetWindowLongA(h, DWL_MSGRESULT, p && !apply(h, p) ? PSNRET_INVALID_NOCHANGEPAGE : PSNRET_NOERROR);
+            identify(h, p, 0);
+            SetWindowLongA(h, DWL_MSGRESULT, apply(h, p) ? PSNRET_NOERROR : PSNRET_INVALID);
             return TRUE;
-        case PSN_SETACTIVE:            /* shown: the readout every second */
-            if (p && !p->fan_timer && SetTimer(h, FAN_TIMER, FAN_MS, NULL)) p->fan_timer = 1;
-            if (p) fan_refresh(h, p);
-            if (p) {
-                p->rescan_tick = 0;
-                rescan(h, p);
-            }
+        case PSN_SETACTIVE:
+            page_shown(h, p);
             SetWindowLongA(h, DWL_MSGRESULT, 0);
             return TRUE;
         case PSN_KILLACTIVE:
-            if (p && p->fan_timer) {
-                KillTimer(h, FAN_TIMER);
-                p->fan_timer = 0;
-            }
-            if (p) identify(h, p, 0);
+            page_hidden(h, p);
             SetWindowLongA(h, DWL_MSGRESULT, FALSE);
             return TRUE;
         }
         break;
-    }
     case WM_DESTROY:
-        if (p && p->fan_timer) KillTimer(h, FAN_TIMER);
-        if (p) identify(h, p, 0);
-        if (p) HeapFree(GetProcessHeap(), 0, p);
+        page_hidden(h, p);
         SetWindowLongA(h, DWL_USER, 0);
+        if (p->games) HeapFree(GetProcessHeap(), 0, p->games);
+        HeapFree(GetProcessHeap(), 0, p);
         break;
     }
     return FALSE;
@@ -880,7 +1370,6 @@ static UINT CALLBACK page_cb(HWND h, UINT msg, LPPROPSHEETPAGEA psp)
 
 typedef HPROPSHEETPAGE (WINAPI *create_page_fn)(LPCPROPSHEETPAGEA);
 typedef BOOL (WINAPI *destroy_page_fn)(HPROPSHEETPAGE);
-typedef void (WINAPI *init_cc_fn)(void);
 
 static HMODULE comctl32(void)
 {
@@ -993,7 +1482,7 @@ static HRESULT STDMETHODCALLTYPE init_initialize(IShellExtInit *t, PCIDLIST_ABSO
     o->ours = !e && info.api_version == NV50CORE_API_VERSION && info.chipset != 0;
     plog("Initialize: hkeyProgID %08lX, display device \"%s\"; nv50core.vxd GET_INFO %lu: API %lu (ours %lu), chipset "
          "%02lX: %s", (DWORD)(ULONG_PTR)key, g_devname, e, (DWORD)info.api_version, (DWORD)NV50CORE_API_VERSION,
-         (DWORD)info.chipset, o->ours ? "our adapter, the page follows" : "NOT ours (or another build): no page");
+         (DWORD)info.chipset, o->ours ? "our adapter, the pages follow" : "NOT ours (or another build): no page");
     return o->ours ? S_OK : E_FAIL;
 }
 
@@ -1009,13 +1498,11 @@ static HRESULT STDMETHODCALLTYPE sheet_addpages(IShellPropSheetExt *t, LPFNSVADD
     destroy_page_fn destroy;
     PROPSHEETPAGEA psp;
     HPROPSHEETPAGE hp;
-    BOOL ok;
+    unsigned i;
+    BOOL ok, three;
+    struct nv50_disp_ports_out ports;
     if (!o->ours) return E_FAIL;
     cc = comctl32();
-    if (cc) {                           /* the trackbar's class (registered already where desk.cpl runs) */
-        init_cc_fn icc = (init_cc_fn)(void *)GetProcAddress(cc, "InitCommonControls");
-        if (icc) icc();
-    }
     create = cc ? (create_page_fn)(void *)GetProcAddress(cc, "CreatePropertySheetPageA") : NULL;
     destroy = cc ? (destroy_page_fn)(void *)GetProcAddress(cc, "DestroyPropertySheetPage") : NULL;
     if (!create) {
@@ -1024,21 +1511,26 @@ static HRESULT STDMETHODCALLTYPE sheet_addpages(IShellPropSheetExt *t, LPFNSVADD
     }
     memset(&psp, 0, sizeof psp);
     psp.dwSize = PROPSHEETPAGEA_V1_SIZE;
-    psp.dwFlags = PSP_USECALLBACK | PSP_USEREFPARENT;   /* the title is the dialog's caption, "GeForce" */
+    psp.dwFlags = PSP_USECALLBACK | PSP_USEREFPARENT;   /* the title is the dialog's caption */
     psp.hInstance = g_inst;
-    psp.pszTemplate = MAKEINTRESOURCEA(IDD_PAGE);
     psp.pfnDlgProc = page_proc;
     psp.pfnCallback = page_cb;
     psp.pcRefParent = &g_refparent;
-    hp = create(&psp);
-    if (!hp) {
-        plog("AddPages: CreatePropertySheetPageA failed, error %lu", GetLastError());
-        return E_FAIL;
+    memset(&ports, 0, sizeof ports);
+    three = !vxd_call(NV50_IOCTL_DISP_PORTS, NULL, 0, &ports, sizeof ports) && port_there(&ports, 2);
+    for (i = 0; i < NPAGES; i++) {
+        psp.pszTemplate = MAKEINTRESOURCEA(page_defs[i].id == IDD_OUTPUT && three ? IDD_OUTPUT3 : page_defs[i].id);
+        psp.lParam = (LPARAM)&page_defs[i];
+        hp = create(&psp);
+        if (!hp) {
+            plog("AddPages: %s: CreatePropertySheetPageA failed, error %lu", page_defs[i].title, GetLastError());
+            continue;
+        }
+        InterlockedIncrement(&g_pages);
+        ok = add(hp, lp);
+        plog("AddPages: page %s %s", page_defs[i].title, ok ? "added" : "refused by the sheet");
+        if (!ok && destroy) destroy(hp);
     }
-    InterlockedIncrement(&g_pages);
-    ok = add(hp, lp);
-    plog("AddPages: page %s", ok ? "added" : "refused by the sheet");
-    if (!ok && destroy) destroy(hp);
     return S_OK;
 }
 

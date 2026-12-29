@@ -41,7 +41,7 @@ only.
 | `d3dtest/` | DX7 Direct3D checks | yes |
 | `d3d8test/` (with `shaders.asm`, assembled at build time by `tools/gen/d3dasm.c`: Windows 98 has no d3dx8 assembler) | DX8 path and shader checks, Present rates | yes |
 | `gammatest/` | gamma ramps through GDI, DirectDraw, D3D8 | |
-| `haltest/` | the HAL from several processes at once: stress, state blocks, killed owners (TerminateProcess, and End Task by hand: `haltest endtask`), the lock's switches, and faults injected into each entry point (`haltest fault`, the `SehTest` switches) | |
+| `haltest/` | the HAL from several processes at once: stress, state blocks, killed owners (TerminateProcess, and End Task by hand: `haltest endtask`), a launcher for the settings of one game (`haltest start`), the lock's switches, and faults injected into each entry point (`haltest fault`, the `SehTest` switches) | |
 | `sehtest/` | the HAL's structured-exception frame (`hal32/seh.h`) in an ordinary process | |
 | `gdibench/` | nv50.drv's 2D path: timings, a pixel check against the DIB engine, every mode, a soak | yes |
 | `gltest/` | the OpenGL conformance scenes (`gl/tests/scenes*.c`) through the system's `OPENGL32.DLL` (bound by name at run time, as games bind it), the pixel-format list, the window and display cases, `wglShareLists`, process death, the generic fallback. It links `gl/tests/scenes*.c` and `hal32/crt.c` | yes |
@@ -91,13 +91,14 @@ RCAGENT's, from its own repository (docs/environment.md 5.17).
     once so Windows' shutdown is not held up, docs/environment.md 5.9).
   - `nvlog /clear` empties the ring.
 - **nvset**: the driver's settings through nv50core.vxd (SETTINGS_GET /
-  SETTINGS_SET, api.h), what the GeForce tab's Apply does. `nvset`
+  SETTINGS_SET, api.h), what Apply on the driver's tabs does. `nvset`
   alone prints them. Its commands: `vsync app|on|off`, `fps N|none` (15..200 in steps of
-  5), `scale1|scale2 centre|full|aspect` (docs/display-policy.md),
-  `primary 1|2`, `secondary on|off`, `fan auto|fixed N|vbios` (and `fan`
+  5), `scale1|scale2|scale3 centre|full|aspect` (docs/display-policy.md),
+  `primary 1|2|3`, `secondary on|off`, `fan auto|fixed N|vbios` (and `fan`
   alone: THERM_GET), `aniso app|2|4|8|16`, `fsaa app|2|4|8`, `taa
   on|off` (transparency antialiasing, off by default), `reset`,
-  `rescan` (DISP_RESCAN: a screen plugged in or pulled. When the second
+  `ports` (DISP_PORTS: each port the card has, its socket where the
+  VBIOS names it, its screen, the head on it), `rescan` (DISP_RESCAN: a screen plugged in or pulled. When the second
   screen is on and the screens changed, the settings escape goes to
   nv50.drv, as the tab does), `mode [WxH[xBPP][@HZ]]` (the desktop's mode shown,
   or set and stored in the registry with ChangeDisplaySettings and

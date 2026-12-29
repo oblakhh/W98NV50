@@ -174,7 +174,9 @@ void  d3d_sweep(DWORD key, struct hal_recs *r);
 extern u64   fb_gpu;                   /* GPU address of VRAM 0 (the primary), from GET_INFO */
 /* The driver's settings (api.h API 8) as the VxD keeps them: read now when
  * `now` (a flip chain, a Direct3D context), else at most every
- * HAL_SETTINGS_MS; the defaults when the VxD does not answer. Never NULL. */
+ * HAL_SETTINGS_MS; the defaults when the VxD does not answer. With the
+ * calling game's own values over them (vxd.c own_settings). Inside an
+ * entry only, and good until it ends. Never NULL. */
 #define HAL_SETTINGS_MS 250
 const struct nv50_settings *hal_settings(BOOL now);
 /* TRUE while the display has a gamma ramp (a native mode: GAMMA_GET's
@@ -285,6 +287,7 @@ typedef struct {
     DWORD st_locks;         /* locks open on it */
     DWORD st_y0, st_y1;     /* the rows the open locks cover */
     BOOL  st_write;         /* a lock without READONLY: the rows go back at the last Unlock */
+    BOOL  st_direct;        /* the open locks' rows come from and go to the shadow, not the memory */
     DWORD tex_slot;         /* a level of texture slot - 1 (d3d/texture.c), 0 = none */
     /* a P8 texture (hal32/design.md 18, "Paletted textures"): its indices
      * in system memory, which the CPU reads at its own speed for the
@@ -384,6 +387,7 @@ BOOL  shadow_fill(SURFREC *r, const RECT *rects, DWORD n, DWORD color);   /* a c
 void  zeta_resolve(SURFREC *z);         /* depth -> its linear twin if the depth is newer (emits, kicks) */
 void  zeta_upload(SURFREC *z);          /* twin -> depth if the twin is newer (emits, kicks) */
 BOOL  shadow_lock(SURFREC *r, LPDDHAL_LOCKDATA d);  /* a render target's Lock through its system-memory copy */
+BOOL  shadow_lock_direct(const SURFREC *r, DWORD caps); /* a Lock of it goes to the shadow, past the memory */
 BOOL  shadow_unlock(SURFREC *r);        /* its Unlock: written rows back; FALSE: not a lock of shadow_lock's */
 void  shadow_free(SURFREC *r);          /* the shadow, the 8x intermediate, a Z buffer's companion and R16 target */
 /* a Z buffer's surface at `samples` for a target of w x h: itself or its
@@ -400,7 +404,11 @@ void  d3dtex_gpu_written(void);
 #define FW_BLT  0                       /* flip_wait_for's callers, for the flip log's counts */
 #define FW_FILL 1
 #define FW_LOCK 2
+#define FW_SHLOCK 3                     /* a Lock that leaves the memory alone (shadow_lock_direct): not counted */
 void  flip_wait_for(DWORD cpu, DWORD what);     /* memory leaving the screen: wait until it has (not with vsync off) */
+BOOL  flip_blt_shows(DWORD cpu);        /* vsync "on", and this memory is on show: a frame's Blt onto it waits (below) */
+void  flip_blt_wait(void);              /* the GPU's work so far done, the frame limit's time over, the raster in the blank */
+void  flip_blt_done(void);              /* that Blt's copy is finished: statistics */
 void  flip_poll(void);                  /* hal_enter: a start waiting for the take point (vsync off) */
 void  flip_reset(void);                 /* GDI's screen back on display */
 void  flip_new_chain(void);             /* log the next chain's first flips */

@@ -499,7 +499,8 @@ default.
   return).
 - **A render target's Lock goes through system memory**
   (`d3d/shadow.c` `shadow_lock`): every Lock of a surface with a shadow,
-  except a Z buffer, a FOURCC surface and a `DDLOCK_WRITEONLY` lock.
+  except a Z buffer, a FOURCC surface and a `DDLOCK_WRITEONLY` lock (a
+  flip chain's back buffer takes that one too, section 13).
   M2MF copies the locked rows into a buffer in system memory that the
   surface keeps until it is freed (`st_handle`, 3 MB at 1024x768x32,
   outside both budgets), and the Lock returns a pointer into it
@@ -617,7 +618,7 @@ default.
   `NV50_BAR1_IDENT_DEFAULT`): three buffers of every native mode up to
   1920x1200x32. On the VBE path nv50.drv caps it at 16 MB, because a
   flip there moves the VGA CRTC start, which nothing has driven past
-  16 MB (`docs/open-points.md`, "DirectDraw and Direct3D"): two
+  16 MB: two
   1600x1200x32 buffers or three at 1280x1024x32. A chain that does not
   fit gets DDERR_OUTOFVIDEOMEMORY, and `ddtest flipat W H BPP BACKS` checks
   one.
@@ -649,8 +650,7 @@ default.
   not followed any further (`flip.c` `flip_takes`). Lock and Blt on the buffer
   that is leaving the screen wait until the flip is done.
 - **One start pending** at a time, whatever the chain length: a third
-  buffer does not queue a second flip (no true triple buffering:
-  `docs/open-points.md`, "DirectDraw and Direct3D").
+  buffer does not queue a second flip (no true triple buffering).
 - **A killed program's chain**: DDHELP flips back to GDI's surface and
   destroys the chain through DestroySurface (`flip_reset`), and the sweep
   (section 1) frees a chain an ended process still holds 5 s later. When
@@ -712,6 +712,91 @@ written; WASSTILLDRAWING S (L held by the frame limit) ...`. Under
 `nowait` that line and the reports every 600 flips count the Blts, fills
 and Locks onto memory on screen or about to be (`onto memory on screen
 (no wait)`), and the first eight are logged with the line counter.
+
+**A Blt that shows a frame.** Some full-screen programs show their
+frames with a Blt from the back buffer onto the primary (Half-Life's
+Direct3D renderer). Under vsync "on" that copy waits for the vertical blank
+(`blt.c shows_frame`, `flip.c flip_blt_wait`), and the frame limit counts
+it. "Application" and "off" leave Blts alone, the frame limit too.
+
+- **Which Blt**: a copy without a colour key from other video memory onto
+  the memory on show, over more than half of the screen, by the process
+  in exclusive mode. Small Blts, fills, copies from system memory, windowed
+  programs and GDI are never held.
+- **The order**: the words of the copy are written but not kicked. The
+  frame's own work, an FSAA resolve included, is waited for first. Then
+  comes the frame limit's time, then the blank, then the kick. So only the
+  copy itself runs in the blank: 0.14 to 0.37 ms on a GeForce GTS 250 up
+  to 1024x768x32, where the blank of 1920x1080 at 60 Hz lasts 0.66 ms.
+  The entry waits for the copy's end.
+- **The blank** is where `SCANOUT_STATUS` has the counter outside the
+  picture (`core/settings.c nv50_blank_since`). The next one counts from
+  the last one's start by time, less an eighth of a frame. A poll that
+  misses a blank waits for the next one: the frame is a refresh late but
+  whole.
+- **The wait is inside the entry**, like WaitForVerticalBlank's, and ends
+  after the refreshes the rule asks for and two more. The HAL lock is held
+  meanwhile. The answer is not DDERR_WASSTILLDRAWING: a Flip may be
+  written at any time after the take point, but this copy only in the
+  blank, which a program that asks again now and then would keep missing.
+- **Two screens**: the copy follows the primary screen's blank.
+- **Direct3D 8's COPY swap effects** in full screen reach the HAL as
+  Flips, so they follow the rules above (`d3d8test present`).
+
+The log has the first eight such copies with the line counter, and
+`frames shown by Blt` every 600 frames and at the chain's end. Checked by
+`ddtest vsyncblt`.
+
+**Settings for one game.** A program may have its own vsync, frame limit,
+anisotropy, FSAA and transparency antialiasing (`core/profile.h`, keys
+under `Software\W98NV50\nv50\Games`). `hal_settings` returns the general
+copy or the program's own (`vxd.c own_settings`):
+
+- **The lookup** (`own_lookup`) runs once per process, at its first
+  `hal_settings`, inside an entry and under the HAL lock. It takes the
+  program's full path from Toolhelp's process snapshot and compares it
+  with each game's `Path` in the registry (`games_lookup` in `games.h`,
+  which nv50gl.dll's `DllMain` calls too). It opens no file. A program
+  that the snapshot does not name gets the general settings and is not
+  looked up again.
+- **A program without an entry** takes that of the program that started
+  it, or of the one that started that. The nearest entry counts, as a
+  whole. The walk uses the same snapshot and only goes to processes that
+  stand before the child in it, so it ends, and no newer process is taken
+  for a parent (`nv50_process_find`, `docs/ddi/runtime.md` section 10). A
+  starter that has ended is not in the snapshot, so its path is lost.
+- **After a launcher that has closed** the entry counts whose EXE is in
+  the program's folder or in one above it, the nearest one, and none if
+  two are equally near (`nv50_path_near`). An entry in a drive's root
+  does not count here. A program whose starters all still run up to
+  KERNEL32, such as one started from Explorer, never takes this way.
+- **Not `GetModuleFileNameA`**: inside an entry it can wait for a thread
+  that waits for the Win16 lock the entry holds (`docs/ddi/runtime.md`
+  section 10). `haltest first` starts programs that load DLLs and start
+  processes during their first entries.
+- **The result** stands in `own[]` beside the process's slot in `procs[]`
+  and counts only while its cookie is the slot's. The next process gets
+  another cookie, also when Windows gives it the same process ID or the
+  one before was killed.
+- **The game's copy** is made again when the general settings change, so
+  a new general value reaches a running game where the game has none of
+  its own. A change to the game's own values applies at its next start.
+- **On every draw** `hal_settings` compares the process ID and its slot's
+  cookie with those it found last (`found`) and asks `vxd_slot`, which
+  calls VirtualQuery, only when one differs. A new process with a dead
+  one's ID has been through `vxd_slot` before it draws or flips: making
+  its context or chain takes its key there, and the dead one's cookie
+  goes.
+- **Under `LockOff`** every process gets the general settings, since two
+  may be inside at once.
+- DDHELP, which cleans up after dead programs, has the general settings.
+  The flip log names the settings of the chain's last Flip, whoever ends
+  the chain.
+
+The log has a line for each process with its path and game (`settings:
+pid P is PATH, the game "NAME": vsync 1`, with `started by PATH` before
+the name when the entry is another program's), and one with the values it
+gets whenever they change.
 
 **Running ahead.** Under latest wins only, a Direct3D frame (a target
 with a render-target shadow, whose resolve was just queued) that its rule
@@ -884,8 +969,14 @@ a DirectDraw game sets its ramp on its new primary again.
     point, or be the start written and not taken yet, and a fill of the
     memory there showed black until the frame's resolve: the Driver
     demo's black band (`docs/software.md` "Driver demo", `d3dtest
-    backfill`). A Lock of such a buffer still resolves into the memory
-    (`docs/open-points.md`, "DirectDraw and Direct3D").
+    backfill`).
+  - a Lock of such a back buffer (`shadow_lock_direct`): the rows go from
+    the shadow into the Lock's copy in system memory (section 5) and back
+    into the shadow at the last Unlock, past the memory for the same
+    reason. With forced or explicit multisampling, on a front buffer and
+    without a shadow a Lock resolves into the memory as before. With
+    vsync off the frame can then show half written, which is accepted:
+    vsync "on" avoids it.
 - Shadows follow the memory (`SURFREC`), so flip chains, whose memory
   moves between surfaces on Flip, keep theirs. DirectDraw-only programs
   never get a shadow, and every `shadow_*` returns at once without one.
@@ -897,8 +988,8 @@ a DirectDraw game sets its ramp on its new primary again.
   takes the memory before the next draw or resolve (`d3d/shadow.c`
   `gdi_check`, `d3d8test exit`). The case that needs it, the UT2003
   demo's exit, is in `docs/software.md` "Unreal Tournament 2003 demo
-  (v2206)". The GDI drawing the count does not see is in
-  `docs/open-points.md`, "DirectDraw and Direct3D".
+  (v2206)". Drawing that goes to the DIB engine without BitBlt and
+  ExtTextOut is not counted.
 - A shadow that does not fit the GPU budget is refused (logged), and the
   draws into that target are skipped.
 
@@ -934,7 +1025,9 @@ a DirectDraw game sets its ramp on its new primary again.
     came in front of its car (`docs/software.md` "Motorhead"). These
     contexts mostly draw on 16-bit Z (the device description below),
     where one step is 2^-16, 128 times the 2 x 2^-24 within which drawn
-    depths lie of their plane (`docs/hw/3d.md` "Depth and stencil").
+    depths lie of their plane (`docs/hw/3d.md` "Depth and stencil"). On a
+    24- or 32-bit buffer one step is less than that. If a pre-DX7 game
+    shows z-fighting there, try a larger step first.
   The decision and its reasons are in `docs/history.md` (2026-12-13).
   `hal32/tests/test_zbias.c` pins the values on every interface.
   d3dtest draws a shadow with ZBIAS 16 on a steep ground under a nearer
@@ -1050,7 +1143,7 @@ a DirectDraw game sets its ramp on its new primary again.
   - **Measured** in Uplink against plain Z32_FLOAT and against depth
     rounded in the pixel program, the design of before: no failed
     lightmap pixel at the wall, the gate hidden, `timerefresh` at the
-    wall about 20 % above the rounding (`docs/plans/z24.md` section 5).
+    wall about 20 % above the rounding (`docs/history/plans/z24.md` section 5).
   - `d3dtest legacy` draws through IDirect3DDevice3 and
     IDirect3DDevice2 (`docs/testing.md` 3.2.2,
     `hal32/tests/test_z16rows.c` models the buffer on the scenes' rows):
@@ -1167,7 +1260,7 @@ RT/ZETA sizes in elements, the scissors and viewport in pixels.
 - **Budget.** Shadows (every level), intermediates and companions are
   counted in `vid_gpu_used` (section 5). A level that does not fit falls
   back one level, logged (`fsaa 8x does not fit ...`). `nv50_fsaa_cost`
-  computes what the tab shows.
+  computes what a level takes.
 - **Compression.** 4x and 8x 32-bpp colour shadows (kinds 0x78/0x79) and
   4x/8x Z companions are allocated with `NV50_BO_FLAG_COMPRESS`
   (`docs/hw/3d.md`: 3.5x / 5x the colour fill rate at the boot memory
@@ -1205,11 +1298,28 @@ RT/ZETA sizes in elements, the scissors and viewport in pixels.
   and explicit type: with 0x1080 167 of 16384 pixels are off at every
   level from 2x to 8x, with `G3D_CLIP_SCISSOR` none (VM, card B,
   2026-12-03). `d3d8test taa`'s scenes start at the screen's corner. A
-  device with software vertex processing still loses those samples (167
-  pixels at a forced 4x, the scene's info line): the HAL offers no guard
-  band (`d3d/init.c` `extcaps`), so the runtime itself clips every
-  primitive, pre-transformed ones included, at the clip volume before the
-  HAL sees it.
+  device with software vertex processing loses those samples in every
+  primitive: the HAL offers no guard band (`d3d/init.c` `extcaps`), so the
+  runtime itself clips every primitive, pre-transformed ones included, at
+  the clip volume before the HAL sees it. A forced level does not show it
+  (next point), a level the application asked for does.
+- **The first column and row.** Direct3D's pixel centres are at whole
+  coordinates, so a picture drawn from (0, 0) starts at the centre of the
+  first pixel. At one sample a pixel that covers every pixel. With more
+  samples, those left of the first column's centres and above the first
+  row's lie outside the picture. A game that never clears leaves an old
+  frame in them, and the resolve mixes it in at half weight (Motorhead's
+  flickering left column). On a forced level the resolve therefore gives
+  the first column, the first row and the corner pixel the mean of the
+  samples right of and below the centre alone (`core/msaa.h`
+  `nv50_ms_edge_blit`, `shadow.c resolve_edges`): three thin blits after
+  the main one, at 8x between its two passes. Nothing moves and no other
+  pixel changes. An application that asked for its samples gets all of
+  them, since it knows of them. Moving the geometry or its first vertices
+  by half a pixel would blur or stretch textures drawn 1:1, and drawing
+  such pictures with one sample would take the antialiasing away.
+  `d3dtest edges` (interfaces 7, 3 and 2) and `d3d8test fsaa` check
+  every edge.
 - **Transparency antialiasing** (the `flags` switch `NV50_FLAG_TAA`, the
   tab's checkbox, `nvset taa on|off`, `docs/history/plans/transparency-aa-plan.md`).
   `emit_rs` writes `ALPHA_TEST_ENABLE` and `MULTISAMPLE_CTRL` together
@@ -2037,8 +2147,7 @@ covered by the regression runs (`ddtest`, `d3dtest`, `d3d8test`,
   resolve (a 2D-engine copy), the vertex ring's reuse, texture copies,
   `flip_write`. Both nv50.drv and the hang report read REF too. Whether a 3D
   QUERY_GET is written only after the 2D-engine copies before it have
-  landed is not measured on this card, so REF stays (the test that
-  would decide it: `docs/open-points.md`, "DirectDraw and Direct3D").
+  landed is not measured on this card, so REF stays.
 - **The pushbuffer is 256 KB** (`blt.c HAL_PB_SIZE`). The `pb` waits (up
   to 17 a frame in 3DMark2001's Lobby) are the CPU waiting for the GPU to
   fetch. With the constants sent as differences there is less to fetch.

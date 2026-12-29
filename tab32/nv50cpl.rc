@@ -1,67 +1,128 @@
-/* nv50cpl.rc - the "GeForce" tab of Display Properties > Settings >
- * Advanced (docs/history/plans/drivertab-plan.md T5): four groups, the radio button
- * rows in the order of their api.h values (nv50cpl.h); the Display group
- * is the display policy's (docs/display-policy.md); the frame limit a
- * trackbar (comctl32's msctls_trackbar32) with its value beside it.
- * nv50cpl.c greys what
- * the screens or the display path do not offer. 256 DLU wide: the page
- * area of Display Properties > Advanced at MS Sans Serif 8 (measured on a
- * screenshot, 2026-11-10), the groups 6 DLU from either edge. Every
- * mnemonic is unique on the page and none is A, the sheet's Apply (a
- * shared letter only moves the focus between its controls). */
+/* nv50cpl.rc - the pages Output, Games and GeForce of Display Properties >
+ * Settings > Advanced (nv50cpl.c). Every position stands here, in dialog
+ * units: 256 wide is the page area of that sheet at MS Sans Serif 8, the
+ * groups 6 from either edge, and 218 high keeps OK on an 800x600 screen
+ * (docs/ddi/runtime.md section 12). Radio button rows are in the order of
+ * their api.h values (nv50cpl.h). Every mnemonic is unique on its page and
+ * none is A, the sheet's Apply (a shared letter only moves the focus
+ * between its controls). */
 #include <windows.h>
 #include "nv50cpl.h"
 
-IDD_PAGE DIALOG 0, 0, 256, 312
+/* The page for two sockets and the one for three differ in the third row
+ * and in where what follows stands. */
+IDD_OUTPUT DIALOG 0, 0, 256, 218
+STYLE DS_SETFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
+CAPTION "Output"
+FONT 8, "MS Sans Serif"
+BEGIN
+    GROUPBOX        "Desktop", IDC_GRP_DESK, 6, 2, 244, 56
+    LTEXT           "Show the desktop on:", IDC_PRIM_LBL, 12, 13, 120, 8
+    AUTORADIOBUTTON "Port &1", IDC_PRIM_1, 12, 25, 142, 10, WS_GROUP | WS_TABSTOP
+    AUTORADIOBUTTON "Port &2", IDC_PRIM_2, 12, 40, 142, 10, NOT WS_TABSTOP
+    LTEXT           "Digital display scaling:", IDC_SCALE_LBL, 158, 13, 88, 8, WS_GROUP
+    COMBOBOX        IDC_SCALE1, 158, 23, 84, 48, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP | WS_GROUP
+    COMBOBOX        IDC_SCALE2, 158, 38, 84, 48, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP | WS_GROUP
+
+    GROUPBOX        "Second screen", IDC_GRP_SECOND, 6, 64, 244, 38
+    AUTOCHECKBOX    "&Same picture on a second screen", IDC_SECOND, 12, 76, 160, 10, WS_TABSTOP | WS_GROUP
+    LTEXT           "", IDC_SECOND_NOTE, 12, 89, 236, 8, SS_NOPREFIX | WS_GROUP
+
+    GROUPBOX        "Current setup", IDC_GRP_SETUP, 6, 108, 244, 34
+    LTEXT           "", IDC_SETUP, 12, 119, 176, 18, SS_NOPREFIX
+    PUSHBUTTON      "&Identify", IDC_IDENTIFY, 192, 121, 50, 14, WS_TABSTOP | WS_GROUP
+END
+
+IDD_OUTPUT3 DIALOG 0, 0, 256, 218
+STYLE DS_SETFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
+CAPTION "Output"
+FONT 8, "MS Sans Serif"
+BEGIN
+    GROUPBOX        "Desktop", IDC_GRP_DESK, 6, 2, 244, 71
+    LTEXT           "Show the desktop on:", IDC_PRIM_LBL, 12, 13, 120, 8
+    AUTORADIOBUTTON "Port &1", IDC_PRIM_1, 12, 25, 142, 10, WS_GROUP | WS_TABSTOP
+    AUTORADIOBUTTON "Port &2", IDC_PRIM_2, 12, 40, 142, 10, NOT WS_TABSTOP
+    AUTORADIOBUTTON "Port &3", IDC_PRIM_3, 12, 55, 142, 10, NOT WS_TABSTOP
+    LTEXT           "Digital display scaling:", IDC_SCALE_LBL, 158, 13, 88, 8, WS_GROUP
+    COMBOBOX        IDC_SCALE1, 158, 23, 84, 48, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP | WS_GROUP
+    COMBOBOX        IDC_SCALE2, 158, 38, 84, 48, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP | WS_GROUP
+    COMBOBOX        IDC_SCALE3, 158, 53, 84, 48, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP | WS_GROUP
+
+    GROUPBOX        "Second screen", IDC_GRP_SECOND, 6, 79, 244, 38
+    AUTOCHECKBOX    "&Same picture on a second screen", IDC_SECOND, 12, 91, 160, 10, WS_TABSTOP | WS_GROUP
+    LTEXT           "", IDC_SECOND_NOTE, 12, 104, 236, 8, SS_NOPREFIX | WS_GROUP
+
+    GROUPBOX        "Current setup", IDC_GRP_SETUP, 6, 123, 244, 34
+    LTEXT           "", IDC_SETUP, 12, 134, 176, 18, SS_NOPREFIX
+    PUSHBUTTON      "&Identify", IDC_IDENTIFY, 192, 136, 50, 14, WS_TABSTOP | WS_GROUP
+END
+
+IDD_GAMES DIALOG 0, 0, 256, 218
+STYLE DS_SETFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
+CAPTION "Games"
+FONT 8, "MS Sans Serif"
+BEGIN
+    LTEXT           "Settings &for:", IDC_GAME_LBL, 8, 6, 44, 8
+    COMBOBOX        IDC_GAME, 54, 4, 100, 120, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP | WS_GROUP
+    PUSHBUTTON      "A&dd game...", IDC_GAME_ADD, 160, 3, 46, 14, WS_TABSTOP | WS_GROUP
+    PUSHBUTTON      "&Remove", IDC_GAME_REMOVE, 210, 3, 40, 14, WS_TABSTOP | WS_GROUP
+    LTEXT           "", IDC_GAME_PATH, 54, 19, 196, 8, SS_NOPREFIX | WS_GROUP
+
+    GROUPBOX        "Frame rate", IDC_GRP_RATE, 6, 30, 244, 46
+    LTEXT           "&V-sync:", IDC_VSYNC_LBL, 12, 43, 80, 8
+    COMBOBOX        IDC_VSYNC, 96, 41, 146, 48, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP | WS_GROUP
+    LTEXT           "Frame &limit:", IDC_FPS_LBL, 12, 59, 80, 8
+    COMBOBOX        IDC_FPS, 96, 57, 146, 120, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP | WS_GROUP
+
+    GROUPBOX        "Picture quality (Direct3D and OpenGL)", IDC_GRP_QUALITY, 6, 80, 244, 86
+    LTEXT           "Antialiasing (F&SAA):", IDC_FSAA_LBL, 12, 93, 84, 8
+    COMBOBOX        IDC_FSAA, 96, 91, 146, 64, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP | WS_GROUP
+    LTEXT           "&Transparency antialiasing:", IDC_TAA_LBL, 12, 109, 84, 8
+    COMBOBOX        IDC_TAA, 96, 107, 146, 48, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP | WS_GROUP
+    LTEXT           "Anisotropic filterin&g:", IDC_ANISO_LBL, 12, 125, 84, 8
+    COMBOBOX        IDC_ANISO, 96, 123, 146, 72, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP | WS_GROUP
+    LTEXT           "Transparency antialiasing: for fences and leaves, with FSAA 4x or 8x.\r\nA change applies to the next game you start.", IDC_QUALITY_NOTE, 12, 140, 232, 24, SS_NOPREFIX | WS_GROUP
+END
+
+IDD_ADDGAME DIALOG 20, 40, 214, 66
+STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Add game"
+FONT 8, "MS Sans Serif"
+BEGIN
+    LTEXT           "", IDC_ADD_PATH, 8, 8, 198, 8, SS_NOPREFIX
+    LTEXT           "&Name in the list:", IDC_ADD_LBL, 8, 25, 60, 8
+    EDITTEXT        IDC_ADD_NAME, 70, 23, 136, 12, ES_AUTOHSCROLL | WS_TABSTOP
+    DEFPUSHBUTTON   "OK", IDOK, 100, 45, 50, 14
+    PUSHBUTTON      "Cancel", IDCANCEL, 156, 45, 50, 14
+END
+
+IDD_GEFORCE DIALOG 0, 0, 256, 218
 STYLE DS_SETFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
 CAPTION "GeForce"
 FONT 8, "MS Sans Serif"
 BEGIN
-    GROUPBOX        "Display", IDC_GRP_DISP, 6, 4, 244, 100
-    LTEXT           "Primary screen:", IDC_PRIM_LBL, 12, 16, 56, 8
-    AUTORADIOBUTTON "Port 1", IDC_PRIM_1, 70, 15, 174, 10, WS_GROUP | WS_TABSTOP
-    AUTORADIOBUTTON "Port 2", IDC_PRIM_2, 70, 26, 174, 10, NOT WS_TABSTOP
-    LTEXT           "Second screen:", IDC_SEC_LBL, 12, 40, 56, 8
-    AUTORADIOBUTTON "&Same picture", IDC_SEC_ON, 70, 39, 62, 10, WS_GROUP | WS_TABSTOP
-    AUTORADIOBUTTON "O&ff", IDC_SEC_OFF, 134, 39, 30, 10, NOT WS_TABSTOP
-    LTEXT           "Scaling, port 1:", IDC_SCALE1_LBL, 12, 54, 56, 8
-    COMBOBOX        IDC_SCALE1, 70, 52, 96, 48, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP | WS_GROUP
-    LTEXT           "Scaling, port 2:", IDC_SCALE2_LBL, 12, 68, 56, 8
-    COMBOBOX        IDC_SCALE2, 70, 66, 96, 48, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP | WS_GROUP
-    PUSHBUTTON      "&Identify ports", IDC_IDENTIFY, 176, 52, 68, 14, WS_TABSTOP | WS_GROUP
-    LTEXT           "", IDC_DISP_NOTE, 12, 80, 232, 18, SS_NOPREFIX | WS_GROUP
-
-    GROUPBOX        "Direct3D and DirectDraw (full screen)", IDC_GRP_D3D, 6, 108, 244, 108
-    LTEXT           "V-sync:", IDC_VSYNC_LBL, 12, 121, 42, 8
-    AUTORADIOBUTTON "A&pplication", IDC_VSYNC_APP, 56, 120, 60, 10, WS_GROUP | WS_TABSTOP
-    AUTORADIOBUTTON "Always &on", IDC_VSYNC_ON, 120, 120, 56, 10, NOT WS_TABSTOP
-    AUTORADIOBUTTON "Al&ways off", IDC_VSYNC_OFF, 180, 120, 60, 10, NOT WS_TABSTOP
-    LTEXT           "Frame limit:", IDC_FPS_LBL, 12, 136, 42, 8
-    CONTROL         "", IDC_FPS, "msctls_trackbar32", WS_TABSTOP | WS_GROUP, 54, 132, 98, 15
-    LTEXT           "", IDC_FPS_VAL, 154, 132, 90, 16, SS_NOPREFIX | WS_GROUP
-    LTEXT           "Anisot&ropic filtering:", IDC_ANISO_LBL, 12, 150, 72, 8
-    COMBOBOX        IDC_ANISO, 86, 148, 158, 64, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP | WS_GROUP
-    LTEXT           "Antialiasin&g (FSAA):", IDC_FSAA_LBL, 12, 164, 72, 8
-    COMBOBOX        IDC_FSAA, 86, 162, 158, 64, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP | WS_GROUP
-    AUTOCHECKBOX    "&Transparency antialiasing", IDC_TAA, 86, 177, 158, 10, WS_TABSTOP | WS_GROUP
-    LTEXT           "", IDC_FSAA_NOTE, 12, 190, 232, 20, SS_NOPREFIX | WS_GROUP
-
     /* the edit after the three radio buttons in the template (tab order),
-     * so they stay one group; placed beside "Fixed" */
-    GROUPBOX        "Fan", IDC_GRP_FAN, 6, 220, 244, 48
-    AUTORADIOBUTTON "A&utomatic (by temperature)", IDC_FAN_AUTO, 12, 231, 112, 10, WS_GROUP | WS_TABSTOP
-    AUTORADIOBUTTON "Fi&xed:", IDC_FAN_FIXED, 12, 242, 36, 10, NOT WS_TABSTOP
-    AUTORADIOBUTTON "Do &not control (card default)", IDC_FAN_VBIOS, 12, 253, 140, 10, NOT WS_TABSTOP
-    EDITTEXT        IDC_FAN_PCT, 50, 241, 20, 12, ES_NUMBER | ES_AUTOHSCROLL | WS_TABSTOP | WS_GROUP
-    LTEXT           "%", IDC_FAN_PCT_LBL, 73, 243, 10, 8, NOT WS_GROUP
-    LTEXT           "", IDC_FAN_NOTE, 136, 231, 108, 20, SS_NOPREFIX | WS_GROUP
+     * so they stay one group; placed beside "At least" */
+    GROUPBOX        "Fan", IDC_GRP_FAN, 6, 2, 244, 56
+    AUTORADIOBUTTON "A&utomatic (by temperature)", IDC_FAN_AUTO, 12, 14, 124, 10, WS_GROUP | WS_TABSTOP
+    AUTORADIOBUTTON "At l&east:", IDC_FAN_FIXED, 12, 27, 44, 10, NOT WS_TABSTOP
+    AUTORADIOBUTTON "Do &not control", IDC_FAN_VBIOS, 12, 40, 136, 10, NOT WS_TABSTOP
+    EDITTEXT        IDC_FAN_PCT, 58, 26, 20, 12, ES_NUMBER | ES_AUTOHSCROLL | WS_TABSTOP | WS_GROUP
+    LTEXT           "%", IDC_FAN_PCT_LBL, 81, 28, 8, 8
+    LTEXT           "", IDC_FAN_NOTE, 164, 14, 82, 34, SS_NOPREFIX | WS_GROUP
 
-    GROUPBOX        "About", IDC_GRP_ABOUT, 6, 272, 244, 36
-    LTEXT           "", IDC_ABOUT, 12, 282, 232, 24, SS_NOPREFIX | WS_GROUP
+    GROUPBOX        "DOS games", IDC_GRP_DOS, 6, 62, 244, 38
+    AUTOCHECKBOX    "Fa&ster VESA graphics (shadow framebuffer)", IDC_SHADOW, 12, 73, 200, 10, WS_TABSTOP | WS_GROUP
+    LTEXT           "", IDC_SHADOW_NOTE, 12, 85, 232, 8, SS_NOPREFIX | WS_GROUP
+
+    GROUPBOX        "About", IDC_GRP_ABOUT, 6, 104, 244, 76
+    LTEXT           "", IDC_ABOUT, 12, 116, 232, 34, SS_NOPREFIX | WS_GROUP
+    LTEXT           "For a report, copy these lines:", IDC_COPY_LBL, 12, 161, 160, 8
+    PUSHBUTTON      "&Copy", IDC_COPY, 192, 158, 50, 14, WS_TABSTOP | WS_GROUP
 END
 
 /* the version resource (hal32/version.rc; the numbers from nv50core/version.h) */
-#define VER_FILEDESCRIPTION  "W98NV50 GeForce tab for Display Properties"
+#define VER_FILEDESCRIPTION  "W98NV50 pages for Display Properties"
 #define VER_INTERNALNAME     "nv50cpl"
 #define VER_ORIGINALFILENAME "nv50cpl.dll"
 #include "version.rc"

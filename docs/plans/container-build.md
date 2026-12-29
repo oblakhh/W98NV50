@@ -2,7 +2,7 @@
 
 Here you find the plan for building every kit we test in the build
 image, so that the kit a release publishes is the kit that ran on the
-cards. It belongs to [roadmap.md](../roadmap.md) item 4. The image is
+cards. It belongs to [roadmap.md](../roadmap.md) item 3. The image is
 `docker/Dockerfile` ([build.md](../build.md) "The build container").
 
 ## The situation (measured 2026-12-20)
@@ -67,7 +67,7 @@ with the same SHA-256.
   zip, builds the same commit in the image and compares.
 - `winupdate.sh` and `deploy.sh` print the commit and the checksum of
   what they send.
-- [build.md](../build.md) "Releases" gets the rule: tag only when CI's
+- [build.md](../build.md) "Releases" gets the rule: merge only when CI's
   kit has the checksum of the kit that passed on the cards.
 
 **Exit**: for one release three checksums agree: CI's artifact, the
@@ -81,8 +81,8 @@ the fallback), `docker/README.md`, `docs/toolchain.md` "Versions",
 
 ## Until then
 
-A release is tested on CI's own kit, as [build.md](../build.md)
-"Releases" step 2 says.
+A release is tested on the snapshot's kit or on a build of the same
+commit, as [build.md](../build.md) "Releases" step 3 says.
 
 ## Risks and limits
 

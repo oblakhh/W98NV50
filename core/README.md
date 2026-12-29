@@ -36,11 +36,13 @@ files and how you build and test them.
 | `owner.c` | the buffers and channels of a process that died (BO_OWN, CHAN_OWN) and the channels CHAN_DESTROY hands over, and the gamma rule: a ramp kept across mode sets while its process holds them (`disp/design.md` 10) |
 | `screen.c` | the desktop as nv50.drv reports it (SCREEN_GET/SET), for the OpenGL driver's swaps |
 | `settings.c/.h` | the user settings: defaults, clamps, registry form, the flip and frame-limit rules |
+| `profile.c/.h` | settings for one game: the registry names, comparing two paths, a game's values over the general ones |
 | `therm.c` | temperature and the PWM fan (the VBIOS's curve, a floor, or hands off) |
 | `adt7473.c/.h` | the ADT7473 fan controller of the GeForce 8800 GT's board, read only: its registers over I2C and their decode (nv50tool's `fanctl`, not linked into the VxD) |
 | `clk.c` | the clocks as the VBIOS set them, read only (CLOCKS_GET) |
 | `msaa.c/.h` | the multisampling model: layouts, PTE kinds, the 3D engine's modes, the resolve |
 | `logring.c/.h` | the log ring the VxD keeps in locked memory |
+| `shadowfb.c/.h` | the shadow framebuffer's bookkeeping: which pages of a DOS program's linear framebuffer point at ordinary memory, and when each is copied to the card (`docs/history/plans/shadowfb-plan.md`). The driver does not call it yet |
 | `mode_vbe.c` | the api.h display calls on the VBE path (the VBIOS drives the display) and the dispatch to `disp/native.c` |
 | `tests/` | unit tests on a fake card and integration tests on the simgpu model (below) |
 | `LICENSE.nouveau` | the copyright and permission notices of the nouveau files the ports in core/ come from (`bar.c`, `bios/`, `clk.c`, `disp/`, `fifo.c`, `gr.c`, `instmem.c`, `intr.c`, `mmu.c`, `therm.c`), `NOUVEAU.TXT` in the kit |
@@ -50,11 +52,12 @@ files and how you build and test them.
 `include/nv50core/api.h` is an ABI (rule 3 of `CONTRIBUTING.md` "What
 the code relies on"). Every client
 (nv50.drv, nv50hal.dll, nv50gl.dll, nv50cpl.dll, the Win98 tools) checks
-`NV50CORE_API_VERSION` (9) in `GET_INFO`. An incompatible change bumps
+`NV50CORE_API_VERSION` (10) in `GET_INFO`. An incompatible change bumps
 it. New calls and
 fields taken from reserved space are compatible and do not bump it. The
 header is the documentation of each call's arguments, and its version
-history lists every compatible addition within 9 (new calls such as
+history lists every compatible addition within 9 (the version before,
+new calls such as
 BO_OWN and BO_STATS, which an older VxD answers with
 ERROR_NOT_SUPPORTED, new flags such as `NV50_BO_FLAG_COMPRESS`, the
 settings `aniso`, `fsaa` (clamped to 0, 2, 4 or 8), `fps_max` and the
@@ -109,9 +112,10 @@ predate the bring-up. What the card confirmed is in `docs/hw/bringup.md`.
 | `tests/test_comptag.c`, `test_msaa.c` | the compression tag pool. The multisampling model against Mesa's nv50 driver |
 | `tests/test_bios.c` | the VBIOS tables and interpreter (`bios/README.md`) |
 | `tests/test_disp.c`, `test_native.c`, `test_cursor.c`, `test_edid.c`, `test_scanout.c` | the display engine (`disp/README.md`) and the VBE path's scanout calls |
-| `tests/test_settings.c`, `test_therm.c`, `test_clk.c` | the settings model and flip rules. The fan control and PTHERM's thermal input against the fake card's PROM and the ROM images in `$VM_DIR`. The clock read paths |
+| `tests/test_settings.c`, `test_profile.c`, `test_therm.c`, `test_clk.c` | the settings model and flip rules. A game's own settings. The fan control and PTHERM's thermal input against the fake card's PROM and the ROM images in `$VM_DIR`. The clock read paths |
 | `tests/test_adt7473.c` | the ADT7473 decode on the registers read from the 8800 GT's chip |
 | `tests/test_screen.c`, `test_logring.c` | SCREEN_GET/SET. The log ring |
+| `tests/test_shadowfb.c` | the shadow framebuffer's rules one by one, then a random walk against a model, also built with Open Watcom |
 | `tests/sim/test_sim_*.c` | the real core against the simgpu device model: bring-up, deliberate faults, the stress run |
 
 **The tests one by one.**
@@ -138,7 +142,9 @@ predate the bring-up. What the card confirmed is in `docs/hw/bringup.md`.
   reclaim once the GPU is idle on them, a live owner's left alone),
   `test_screen` (SCREEN_GET/SCREEN_SET: what a valid report is, when
   the display stops being Windows'), `test_scanout` (the CRTC start
-  writes of the VBE modes), `test_settings`, `test_therm` (fan
+  writes of the VBE modes), `test_settings`, `test_shadowfb` (the
+  shadow framebuffer's bookkeeping over a simulated window),
+  `test_therm` (fan
   control, PTHERM's thermal input 1), `test_trace` (records the core's register sequences for
   the golden traces), `test_vram` (the first-fit heap).
 - **integration** (`core/tests/sim/`, the real core over the simgpu

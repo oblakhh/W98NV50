@@ -123,6 +123,14 @@
  * the time the display has taken the start before it, so one start a
  * take point reaches the display. The profile shows the waits as
  * `flip_lead`; the flip log counts them.
+ *
+ * Frames shown by Blt (flip_blt_wait). A full-screen program may copy
+ * each frame onto the memory on show instead of flipping (Half-Life's
+ * Direct3D renderer). With vsync "on" blt.c finds these Blts
+ * (shows_frame), and their copy is kicked with the raster outside the
+ * picture, `takes` refreshes after the last one's blank, or not before
+ * min_us have passed: the rule of a Flip without flags. nv50gl.dll's swap
+ * does the same (gl32/icd.c win_blank, gl/design.md section 6).
  */
 #define FLIP_LEAD 2
 #include "hal.h"
@@ -144,6 +152,7 @@ static DWORD flip_old_cpu;      /* memory shown before the flip: not to be drawn
 static DWORD scan_base;         /* the start we set last (offset in the window) */
 static DWORD n_flips;
 static struct nv50_flip_rule flip_rule_now;    /* the last Flip's rule (the chain's default before one) */
+static u32 flip_vsync, flip_fps;               /* the settings it came from, for the log: DDHELP may end a chain */
 static SURFREC *flip_queued;    /* latest wins: the target to write once the pending start is taken */
 static BOOL flip_ready;         /* flip_queued's rule let it be written: only its GPU work holds it (run ahead) */
 static u32 flip_lead_hist[FLIP_LEAD], flip_lead_pos;    /* the fences of the last FLIP_LEAD Direct3D flips (flip_lead) */
@@ -443,6 +452,133 @@ static const char *rule_time_text(const struct nv50_flip_rule *r, char *t)
     return t;
 }
 
+/* ------------------------------------------------- frames shown by Blt */
+
+#define BLANK_MARGIN 2                  /* lines of the blank that must be left for the kick to reach the engine */
+
+static LARGE_INTEGER blank_qpc;         /* when the blank began that the last such Blt went out in, 0 none */
+static struct {
+    DWORD frames, slow, unseen, late, worst;
+    LARGE_INTEGER t0;
+} bs;
+
+BOOL flip_blt_shows(DWORD cpu)
+{
+    return cpu == blk->fbFlat + scan_base && hal_settings(FALSE)->vsync == NV50_VSYNC_ON;
+}
+
+static __int64 qpc_us(const LARGE_INTEGER *from, const LARGE_INTEGER *to)
+{
+    return (to->QuadPart - from->QuadPart) * 1000000 / qpf.QuadPart;
+}
+
+static DWORD blank_since(const struct nv50_scanout_status_out *st, u32 *left)
+{
+    return nv50_blank_since(st->line, st->total, st->active_end, st->take_line, st->pic_first, st->pic_lines, left);
+}
+
+/* Called with the copy's words written and not kicked. The frame's own work
+ * (its draws, a multisampled target's resolve) is waited for first, so
+ * what goes out in the blank is the copy alone.
+ *
+ * The blanks are counted by time from the last one's start, which is taken
+ * again from the line counter at every copy, so nothing adds up. An eighth
+ * of a frame is allowed for the guest's clock. A poll that loses the
+ * processor over the blank waits for the next one: the picture is a refresh
+ * late then, but whole. The wait is inside the entry, like flip_wait_for's
+ * and WaitForVerticalBlank's, and does not answer DDERR_WASSTILLDRAWING: a
+ * Flip is taken at any time after the take point, this copy only in the
+ * blank (about 0.5 ms), which a program that asks again now and then would
+ * keep missing. It ends after the refreshes the rule asks for and two more,
+ * or with the frame limit's time (at most 67 ms) before them. */
+void flip_blt_wait(void)
+{
+    struct nv50_scanout_status_out st;
+    struct nv50_flip_rule r;
+    LARGE_INTEGER now, t0;
+    DWORD since, tick = GetTickCount(), limit;
+    __int64 due;
+    u32 left;
+    chan_wait(blk->halLastSeq, PW_BLT);
+    if (!qpf.QuadPart) QueryPerformanceFrequency(&qpf);
+    if (!qpf.QuadPart || !scan_status(&st) || !st.frame_us) {
+        bs.unseen++;
+        return;
+    }
+    flip_refresh_us = st.frame_us;
+    nv50_flip_rule(hal_settings(FALSE), 0, 0, flip_refresh_us, &r);
+    PROF_WAIT_BEGIN(PW_VBLANK);
+    while (flip_early(r.min_us, &now) && GetTickCount() - tick < 100)
+        ;
+    if (r.min_us) flip_ok_qpc = now;
+    QueryPerformanceCounter(&t0);
+    limit = (r.takes + 2) * st.frame_us;
+    due = (__int64)r.takes * st.frame_us - st.frame_us / 8;
+    for (;;) {
+        QueryPerformanceCounter(&now);
+        if (!blank_qpc.QuadPart || qpc_us(&blank_qpc, &now) >= due || now.QuadPart < blank_qpc.QuadPart) {
+            if (!scan_status(&st) || !st.total) {
+                bs.unseen++;
+                blank_qpc.QuadPart = 0;
+                break;
+            }
+            since = blank_since(&st, &left);
+            if (since != NV50_IN_PICTURE && left > BLANK_MARGIN) {
+                QueryPerformanceCounter(&now);
+                now.QuadPart -= (__int64)since * st.frame_us / st.total * qpf.QuadPart / 1000000;
+                if (blank_qpc.QuadPart && qpc_us(&blank_qpc, &now) > due + st.frame_us / 2) bs.slow++;
+                blank_qpc = now;
+                break;
+            }
+        }
+        if (qpc_us(&t0, &now) > (__int64)limit) {   /* rule 7: said below, the frame is shown all the same */
+            if (!bs.unseen++)
+                hal_log("Blt that shows a frame: no blank seen in %lu us (line %lu of %lu, picture %lu+%lu, take %lu): copied "
+                        "without it", limit, (DWORD)st.line, (DWORD)st.total, (DWORD)st.pic_first, (DWORD)st.pic_lines,
+                        (DWORD)st.take_line);
+            blank_qpc.QuadPart = 0;
+            break;
+        }
+    }
+    PROF_WAIT_END(PW_VBLANK);
+}
+
+static void flip_blt_report(void)
+{
+    LARGE_INTEGER now;
+    __int64 us;
+    if (!bs.frames || !qpf.QuadPart) return;
+    QueryPerformanceCounter(&now);
+    us = qpc_us(&bs.t0, &now);
+    if (us <= 0) us = 1;
+    hal_log("frames shown by Blt, vsync on, frame limit %lu fps (0 none): %lu in %lu ms (%lu.%lu a second), %lu a refresh or more "
+            "after the one they were due for, %lu without a blank seen, %lu whose copy ended inside the picture (at most %lu lines)",
+            (DWORD)hal_settings(FALSE)->fps_max, bs.frames, (DWORD)(us / 1000), (DWORD)((__int64)bs.frames * 1000000 / us),
+            (DWORD)((__int64)bs.frames * 10000000 / us % 10), bs.slow, bs.unseen, bs.late, bs.worst);
+    ZeroMemory(&bs, sizeof bs);
+}
+
+/* The copy began in the blank and is many times faster than the raster:
+ * one that ended a few lines into the picture did not tear, one that ended
+ * far inside lost the processor before its kick, or was read late. */
+void flip_blt_done(void)
+{
+    static DWORD n_log;
+    struct nv50_scanout_status_out st;
+    u32 left;
+    if (!bs.frames++) QueryPerformanceCounter(&bs.t0);
+    if (!scan_status(&st)) return;
+    if (blank_since(&st, &left) == NV50_IN_PICTURE) {
+        DWORD in = st.take_line && st.take_line < st.active_end ? st.line : st.line - st.pic_first;
+        bs.late++;
+        if (in > bs.worst) bs.worst = in;
+    }
+    if (n_log++ < 8)
+        hal_log("Blt that shows a frame, vsync on: its copy ended with the raster on line %lu of %lu (picture %lu+%lu, take %lu)",
+                (DWORD)st.line, (DWORD)st.total, (DWORD)st.pic_first, (DWORD)st.pic_lines, (DWORD)st.take_line);
+    if (bs.frames >= 600) flip_blt_report();
+}
+
 static void flip_summary(void)
 {
     __int64 us = 0;
@@ -455,7 +591,7 @@ static void flip_summary(void)
             "last rule %lu take(s)%s%s%s; onto memory on screen (no wait): %lu Blts, %lu fills, %lu Locks",
             ft.flips, (DWORD)(us / 1000), (DWORD)((__int64)(ft.flips - 1) * 1000000 / us),
             (DWORD)((__int64)(ft.flips - 1) * 10000000 / us % 10), ft.writes, ft.still, ft.limited, ft.skipped,
-            vsync_name(hal_settings(FALSE)->vsync), (DWORD)hal_settings(FALSE)->fps_max, flip_rule_now.takes,
+            vsync_name(flip_vsync), (DWORD)flip_fps, flip_rule_now.takes,
             flip_rule_now.nowait ? ", no wait" : "", flip_rule_now.latest ? ", latest wins" : "",
             rule_time_text(&flip_rule_now, m), ft.shown[FW_BLT], ft.shown[FW_FILL], ft.shown[FW_LOCK]);
 }
@@ -464,6 +600,7 @@ static void flip_summary(void)
 void flip_reset(void)
 {
     flip_summary();
+    flip_blt_report();
     ZeroMemory(&ft, sizeof ft);
     flip_queued = NULL;
     flip_ready = FALSE;
@@ -483,6 +620,8 @@ void flip_new_chain(void)
     n_flips = 0;
     n_calls = 0;
     n_shown = 0;
+    ZeroMemory(&bs, sizeof bs);
+    blank_qpc.QuadPart = 0;             /* the mode may have changed */
     flip_queued = NULL;
     flip_ready = FALSE;
     ZeroMemory(&fs, sizeof fs);
@@ -493,6 +632,8 @@ void flip_new_chain(void)
     flip_ok_qpc.QuadPart = 0;
     if (scan_status(&st) && st.frame_us) flip_refresh_us = st.frame_us;   /* the mode may have changed */
     nv50_flip_rule(s, 0, 0, flip_refresh_us, &flip_rule_now);
+    flip_vsync = s->vsync;
+    flip_fps = s->fps_max;
     hal_log("flip chain: vsync %s, frame limit %lu fps (0 none; settings gen %lu), frame %lu us; the rule without "
             "flags %lu take(s)%s", vsync_name(s->vsync), (DWORD)s->fps_max, (DWORD)s->gen, flip_refresh_us,
             flip_rule_now.takes, rule_time_text(&flip_rule_now, m));
@@ -524,7 +665,7 @@ static void flip_stats(void)
             "returned (run ahead), %lu held to %lu frames ahead of the GPU; onto memory on screen (no wait): %lu "
             "Blts, %lu fills, %lu Locks",
             (DWORD)(us / 1000), (DWORD)(600000000 / us), (DWORD)(600000000 % us * 10 / us), fs.writes,
-            vsync_name(hal_settings(FALSE)->vsync), flip_rule_now.takes, flip_rule_now.nowait ? ", no wait" : "",
+            vsync_name(flip_vsync), flip_rule_now.takes, flip_rule_now.nowait ? ", no wait" : "",
             rule_time_text(&flip_rule_now, m), fs.still, fs.limited, fs.queued, fs.skipped, fs.same, fs.by_line, fs.timed, fs.limit, fs.nostatus,
             fs.late_max, fs.crossed, fs.ahead, fs.lead, (DWORD)FLIP_LEAD, fs.shown[FW_BLT], fs.shown[FW_FILL],
             fs.shown[FW_LOCK]);
@@ -550,11 +691,12 @@ static DWORD Flip32_in(LPDDHAL_FLIPDATA d, DWORD *save)
 static DWORD Flip32_body(LPDDHAL_FLIPDATA d)
 {
     SURFREC *targ = surf_of(d->lpSurfTarg->lpGbl), *curr = surf_of(d->lpSurfCurr->lpGbl);
+    const struct nv50_settings *s = hal_settings(FALSE);
     struct nv50_flip_rule r;
     LARGE_INTEGER now;
     DWORD takes;
     char m[48];
-    nv50_flip_rule(hal_settings(FALSE), (d->dwFlags & DDFLIP_NOVSYNC) != 0, (d->dwFlags & FLIP_INTERVAL_MASK) >> 24,
+    nv50_flip_rule(s, (d->dwFlags & DDFLIP_NOVSYNC) != 0, (d->dwFlags & FLIP_INTERVAL_MASK) >> 24,
                    flip_refresh_us, &r);
     if (++n_calls <= 2)
         hal_log("Flip call %lu of this chain: flags %08lx, to %lx, from %lx, a flip pending: %lu; rule: %lu take(s)%s%s%s",
@@ -567,6 +709,8 @@ static DWORD Flip32_body(LPDDHAL_FLIPDATA d)
         return DDHAL_DRIVER_HANDLED;
     }
     flip_rule_now = r;
+    flip_vsync = s->vsync;
+    flip_fps = s->fps_max;
     /* run ahead: the last Flip's target, held only by its GPU work, is
      * written first (waiting for that work): one frame ahead at most */
     if (flip_queued && flip_ready) flip_settle();

@@ -25,7 +25,7 @@
 #include "gl32.h"
 #include "pb.h"
 #include "pb_nv50.h"
-#include "settings.h"
+#include "../hal32/games.h"
 
 #define GL_PB_BYTES   (1u << 20)
 #define GL_IB_ENTRIES 2048u
@@ -158,9 +158,19 @@ int glv_scanout(struct nv50_scanout_status_out *st)
  * swap's, core/settings.c nv50_flip_rule), as nv50hal.dll reads them
  * (hal32/vxd.c hal_settings): at the first context and at most every
  * 250 ms after it, since the tab or nvset may change them while a game
- * runs; clamped again here. A read that fails keeps the last copy, the
- * defaults before the first. */
+ * runs; clamped again here, with this game's own values over them. A read
+ * that fails keeps the last copy, the defaults before the first. */
 #define SETTINGS_MS 250u
+static struct nv50_profile own;
+
+/* DllMain, once: this program's own settings */
+void glv_game(void)
+{
+    static char line[GAMES_LINE];
+    games_lookup(&own, line);
+    glv_log("settings: %s", line);
+}
+
 const struct nv50_settings *glv_settings(int now)
 {
     static struct nv50_settings cur;
@@ -171,12 +181,15 @@ const struct nv50_settings *glv_settings(int now)
     tick = t;
     ZeroMemory(&s, sizeof s);
     if ((e = ioctl(NV50_IOCTL_SETTINGS_GET, NULL, 0, &s, sizeof s)) != 0) {
-        if (state == 0) nv50_settings_defaults(&cur);
+        if (state == 0) {
+            nv50_settings_defaults(&cur);
+            nv50_profile_apply(&own, &cur, &cur);
+        }
         if (state != 2) glv_log("SETTINGS_GET: error %lu; %s", e, state ? "the last settings read stay" : "the default settings");
         state = 2;
         return &cur;
     }
-    nv50_settings_clamp(&s);
+    nv50_profile_apply(&own, &s, &s);
     if (state != 1 || s.gen != cur.gen)
         glv_log("settings gen %lu: vsync %lu (0 application, 1 on, 2 off), frame limit %lu fps (0 none), anisotropy %lu "
                 "(0 application), fsaa %lu (0 application), taa %s", (DWORD)s.gen, (DWORD)s.vsync, (DWORD)s.fps_max,

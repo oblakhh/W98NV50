@@ -1,0 +1,77 @@
+# SPDX-License-Identifier: MIT
+#
+# Snapshots (docs/build.md "Snapshots"): a merge into devel builds the kit
+# and puts it on the one pre-release "snapshot", in place of the kit
+# before. Its version is X.Y.Z-snapshot-YYYYMMDD-HHMM, X.Y.Z the next
+# release (.github/stamp.sh).
+name: Snapshot
+
+on:
+  push:
+    branches: [devel]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: snapshot
+  cancel-in-progress: false
+
+jobs:
+  build:
+    uses: ./.github/workflows/build.yaml
+    with:
+      stamp: snapshot
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: w98nv50-kit
+          path: assets
+
+      - name: Text
+        run: |
+          cat > notes.txt <<NOTES
+          The newest state of the driver between two releases, built from commit $GITHUB_SHA.
+          It builds and passes the tests that need no card. **It has not been tested on a card as a
+          whole**: for everyday use take the [latest release](https://github.com/$GITHUB_REPOSITORY/releases/latest).
+
+          It installs like a release, over the one you have (\`INSTALL.TXT\`). Tell us how it runs in an
+          [issue](https://github.com/$GITHUB_REPOSITORY/issues/new/choose), with the version from \`VERSION.TXT\`.
+
+          NOTES
+          if sh .github/release-notes.sh "${VERSION%%-snapshot-*}" > next.txt 2> /dev/null; then
+            printf '## For the next release so far\n\n' >> notes.txt
+            cat next.txt >> notes.txt
+          fi
+          cat notes.txt
+
+      # the tag moves, the new files come before the old ones go
+      - name: Publish
+        run: |
+          ls -l assets
+          if gh release view snapshot > /dev/null 2>&1; then
+            old=$(gh release view snapshot --json assets --jq '.assets[].name')
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/snapshot" -f sha="$GITHUB_SHA" -F force=true > /dev/null
+            gh release upload snapshot assets/* --clobber
+            gh release edit snapshot --prerelease --title "W98NV50 $VERSION" --notes-file notes.txt
+            for f in $old; do
+              [ -e "assets/$f" ] || gh release delete-asset snapshot "$f" --yes
+            done
+          else
+            gh release create snapshot assets/* --target "$GITHUB_SHA" --prerelease \
+              --title "W98NV50 $VERSION" --notes-file notes.txt
+          fi

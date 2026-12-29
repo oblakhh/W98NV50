@@ -255,7 +255,7 @@ struct gl_ext_proc { const char *name; gl_proc proc; };
 #define X_WGL  1u
 #define X_BOTH 2u
 /* a row's switch: GL_EXT_SW_PAL is in force only with GL_OPT_PAL (gl32's
- * PalTextures, docs/plans/paletted.md 3.2). GL_EXT_SW_GIVE: a name left
+ * PalTextures, docs/history/plans/paletted.md 3.2). GL_EXT_SW_GIVE: a name left
  * out of GL_EXTENSIONS while a GL_EXT_SW_PAL row is named there, its
  * feature still in force, so that the string keeps to the Unreal
  * engine's 999 bytes (gl/design.md 7) */
@@ -489,7 +489,7 @@ static const struct gl_ext exts[] = {
      * WP7; V14) */
     { "GL_SGIX_depth_texture", "shadow/sgix", NULL, X_GL, 0 },
     { "GL_SGIX_shadow", "shadow/sgix", NULL, X_GL, 0 },
-    /* 8-bit paletted textures (docs/plans/paletted.md S7, S10; pal.c), in
+    /* 8-bit paletted textures (docs/history/plans/paletted.md S7, S10; pal.c), in
      * force only while PalTextures is on: the colour index formats, the
      * texture's colour table, glColorTableEXT, glColorSubTableEXT (P's
      * own, G1), glGetColorTableEXT and the two parameter queries; indices

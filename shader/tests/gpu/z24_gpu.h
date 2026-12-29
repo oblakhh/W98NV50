@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * z24_gpu.h - the card probe of docs/plans/z24.md step 1 (`build/shader-gpu
+ * z24_gpu.h - the card probe of docs/history/plans/z24.md step 1 (`build/shader-gpu
  * z24`): a 24-bit integer Z buffer on the type-0x01 kinds (0x10 + ms,
  * 0x20 + ms) with the depth range scaled by s = 65535 g / (2^24 - 1), so
  * that g of its steps make one step of a 16-bit Z buffer. Its parts:
