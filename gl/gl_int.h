@@ -20,6 +20,7 @@
 #include "gl_drv.h"
 #include "gen/gl_entries.h"
 #include "g3d.h"
+#include "pcache.h"
 #include "shader.h"
 #include "frontend/keys.h"
 #include "g3d_tex.h"
@@ -793,10 +794,10 @@ struct gl_drawable {
 #define GL_FSAA_RESERVE (128ull << 20)
 
 /* a compiled fixed-function program in the code segments */
-#define GL_MAX_PROGS 128
 #define GL_MAX_DEFS   64
 struct gl_prog {
     u8 used, stage;
+    u32 batch;                      /* gl_scr.batch at its last use (draw.c still_used): its draws are in this one or the next few */
     u32 hash, keylen;
     u8 key[sizeof(struct ffvs_key) > sizeof(struct ffps_key) ? sizeof(struct ffvs_key) : sizeof(struct ffps_key)];
     u32 off;                        /* in its stage's code segment */
@@ -849,9 +850,9 @@ struct gl_screen {
     u32 ring_gen[GL_RING_SEGS];     /* bumped each time a segment is taken anew (its old contents go) */
     int vb_imm;                     /* the immediate layout's arrays are what the vertex fetch has bound */
     /* programs */
-    struct gl_prog *progs;
-    u32 seg_next[2];
-    u32 ncompiled;
+    struct gl_prog *progs;          /* PCACHE_PLACES */
+    struct pcache pc;               /* their places and code (pushbuf/pcache.h) */
+    u32 ncompiled, ndropped;
     const struct gl_prog *vp, *fp;  /* bound */
     /* the constant buffers (g3d.h G3D_CB_*) as the stream leaves them */
     u32 cb_shadow[4][G3D_CB_VS_USER_SIZE / 4];
@@ -1576,7 +1577,6 @@ int  gl_edges_drawn(const struct gl_context *c, GLenum prim);
  * (base + i, or idx[i] when idx is not NULL), with EDGEFLAG between the
  * runs of equal flags (edge NULL: none); EDGEFLAG is 1 again at the end */
 void gl_emit_edge_runs(u32 base, const u32 *idx, const u8 *edge, u32 n);
-void gl_prog_reset(void);
 /* the vertices of whole primitives of type prim among n (2.6.1: an
  * incomplete one is ignored) */
 u32  gl_whole(GLenum prim, u32 n);

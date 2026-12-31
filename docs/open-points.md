@@ -19,12 +19,6 @@ documents of `docs/hw/`, and the larger work is in
   without the shadow framebuffer and sound. Closing the DOS box helps. The
   VM does not show it, so the driver's part is not known. It is settled
   when the test PC has run it with `MiniVDD` 0.
-- **The program cache starts again as a whole** when its 160 places are
-  full (`hal32/design.md` 22). In a match of the UT2003 demo that happens
-  about every 30 seconds, and one frame then most likely takes 27 to 41
-  ms instead of about 10. It is settled when the cache holds more
-  programs or drops only unused ones, and the botmatch shows no such
-  frame.
 - **An HDMI screen can stay dark in a full-screen DOS box** when a second
   screen is on. The capture device shows a picture only as the primary
   beside a DVI screen (`docs/hw/9800gt.md` "Outputs"). The VBIOS sets the

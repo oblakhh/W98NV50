@@ -21,6 +21,7 @@
 #include "d3d/zbias.h"
 #include "d3d/zconv24.h"
 #include "g3d.h"
+#include "pcache.h"
 #include "msaa.h"
 #include "hw/nv50_3d.h"
 #include "hw/nv50_defs.h"
@@ -212,18 +213,20 @@ void d3d_set_tss(D3DCTX *c, DWORD stage, DWORD tss, DWORD v)
 
 /* ------------------------------------------------------ program cache */
 
-#define MAX_PROGS 160
 #define MAX_DEFS  96                     /* vs_1_1 may def any of c0..c95 */
 typedef struct {
     DWORD used, stage, user, hash, keylen;  /* user: compiled from an application's tokens (key UKEY) */
+    DWORD seq;                          /* the kick its last lookup's draw goes out with, or a few later (make_room) */
     DWORD ps14;                         /* an application's ps 1.4: PsDebug applies (d3d.h) */
     BYTE  key[sizeof(struct ffvs_key) > sizeof(struct ffps_key) ? sizeof(struct ffvs_key) : sizeof(struct ffps_key)];
     DWORD off;                          /* in the stage's code segment */
     struct sh_nv50_info info;
     struct sh_nv50_def defs[MAX_DEFS];
 } PROG;
-static PROG progs[MAX_PROGS];
-static DWORD seg_next[2], n_compiled, n_ulog, cache_epoch, n_unbound, n_ps_seen, n_pslog, n_dither_log, n_ckey_log;
+static PROG progs[PCACHE_PLACES];
+static struct pcache pc;                /* the places of progs[] and their code (pcache.h) */
+static DWORD draw_clock;                /* pc.clock when prepare() began its lookups */
+static DWORD n_dropped, n_compiled, n_ulog, cache_epoch, n_unbound, n_ps_seen, n_pslog, n_dither_log, n_ckey_log;
 
 /* The rasterizer's point state (Mesa nv50_state.c rasterizer create,
  * nv50_shader_state.c nv50_sprite_coords_validate); point_state() */
@@ -255,14 +258,34 @@ static struct {
     BOOL pt_known;                      /* pt is what the channel has (not since g3d_init) */
 } st;
 
-static void cache_reset(void)
+/* A free place and room for a program's code: when there is none, the
+ * programs used longest ago go, one by one. Their code is overwritten, so
+ * the GPU must be done with it: a draw goes out at most PROG_KICKS kicks
+ * after its programs' lookup (a ring segment or a texture may kick in
+ * between), and one that recent may still be in the pushbuffer, which is
+ * kicked first. A game that needs a new program now and then drops ones
+ * it has not used for seconds and waits for nothing. */
+#define PROG_KICKS 64u
+static DWORD make_room(DWORD stage, DWORD hash, DWORD bytes)
 {
-    chan_wait(blk->halLastSeq, PW_PROGRESET);  /* nothing may still run the old code */
-    ZeroMemory(progs, sizeof progs);
-    seg_next[0] = seg_next[1] = 0;
-    st.vp = st.fp = NULL;
-    cache_epoch++;
-    hal_log("3D: program cache reset after %lu programs", n_compiled);
+    DWORD i, v, last, limit = stage ? D3D_FP_INTERNAL : D3D_VP_INTERNAL;    /* zpass.c's programs follow */
+    while ((i = pcache_place(&pc, stage, hash, bytes, limit)) == PCACHE_END) {
+        if ((v = pcache_oldest(&pc)) == PCACHE_END) return PCACHE_END;
+        last = progs[v].seq + PROG_KICKS;
+        if ((LONG)(last - blk->halLastSeq) > 0) {
+            chan_submit();
+            last = blk->halLastSeq;
+        }
+        chan_wait(last, PW_PROGDROP);
+        if (st.vp == &progs[v]) st.vp = NULL;
+        if (st.fp == &progs[v]) st.fp = NULL;
+        if ((LONG)(pc.p[v].last - draw_clock) > 0) cache_epoch++;   /* this draw's own: looked up again (prepare) */
+        progs[v].used = 0;
+        pcache_drop(&pc, v);
+        if (n_dropped++ < 4 || !(n_dropped & 255))
+            hal_log("3D: program cache full: %lu dropped so far of %lu compiled, %lu held", n_dropped, n_compiled, pc.count);
+    }
+    return i;
 }
 
 /* the loaded copy of a compiled program as the code needs it elsewhere */
@@ -286,28 +309,31 @@ typedef struct {
  * cheaper than its hash and the walk over the table (3DMark2001 SE's
  * game tests, 2026-11-18: the hash and the walk grew with OpenGL's key
  * fields to 20 % more `prog` time, 0.8 % of a high-detail frame). Checked
- * in full at every use, so a cache_reset (used 0, or the slot holding
- * another key) cannot hand out a stale program. */
+ * in full at every use, so a dropped program (used 0, or the place holding
+ * another key) is never handed out. */
 static PROG *prog_last[2][2];
+
+static PROG *prog_found(DWORD i)
+{
+    pcache_use(&pc, i);
+    progs[i].seq = blk->halLastSeq + 1;
+    return &progs[i];
+}
 
 static PROG *get_prog(DWORD stage, DWORD user, const void *key, DWORD keylen, const DWORD *tok, DWORD ntok)
 {
-    DWORD h, i, freei = MAX_PROGS, bytes, *dst;
+    DWORD h, i, bytes, *dst;
     struct sh_program sp;
     struct sh_diag d;
     int r;
     PROG *p = prog_last[stage ? 1 : 0][user ? 1 : 0];
     if (p && p->used && p->stage == stage && p->user == user && p->keylen == keylen && !memcmp(p->key, key, keylen))
-        return p;
+        return prog_found((DWORD)(p - progs));
     h = ff_key_hash(key, keylen);
-    for (i = 0; i < MAX_PROGS; i++) {
-        if (progs[i].used && progs[i].stage == stage && progs[i].user == user && progs[i].hash == h &&
-            progs[i].keylen == keylen && !memcmp(progs[i].key, key, keylen)) {
-            prog_last[stage ? 1 : 0][user ? 1 : 0] = &progs[i];
-            return &progs[i];
-        }
-        if (!progs[i].used && freei == MAX_PROGS) freei = i;
-    }
+    for (i = pcache_first(&pc, h); i != PCACHE_END; i = pcache_next(&pc, i))
+        if (progs[i].hash == h && progs[i].stage == stage && progs[i].user == user && progs[i].keylen == keylen &&
+            !memcmp(progs[i].key, key, keylen))
+            return prog_last[stage ? 1 : 0][user ? 1 : 0] = prog_found(i);
     ZeroMemory(&sp, sizeof sp);
     if (user)
         r = sh_compile_tokens_opts((const u32 *)tok, ntok, &((const UKEY *)key)->o, &sp, &d);
@@ -319,16 +345,12 @@ static PROG *get_prog(DWORD stage, DWORD user, const void *key, DWORD keylen, co
         return NULL;
     }
     bytes = (sp.code_words * 4 + 255) & ~255ul;
-    if (sp.nv50.ndef > MAX_DEFS || bytes > D3D_CODE_INTERNAL) {
+    if (sp.nv50.ndef > MAX_DEFS || bytes > D3D_FP_INTERNAL || (i = make_room(stage, h, bytes)) == PCACHE_END) {
         hal_log("3D: %s program too large (%lu defs, %lu bytes)", stage ? "pixel" : "vertex", sp.nv50.ndef, bytes);
         sh_program_free(&sp);
         return NULL;
     }
-    if (freei == MAX_PROGS || seg_next[stage] + bytes > D3D_CODE_INTERNAL) {   /* zpass.c's programs follow */
-        cache_reset();
-        freei = 0;
-    }
-    p = &progs[freei];
+    p = &progs[i];
     ZeroMemory(p, sizeof *p);
     p->used = 1;
     p->user = user;
@@ -337,12 +359,12 @@ static PROG *get_prog(DWORD stage, DWORD user, const void *key, DWORD keylen, co
     p->hash = h;
     p->keylen = keylen;
     CopyMemory(p->key, key, keylen);
-    p->off = seg_next[stage];
-    seg_next[stage] += bytes;
+    p->seq = blk->halLastSeq + 1;
+    p->off = pcache_offset(&pc, i);
     p->info = sp.nv50;
     p->info.defs = NULL;
     if (sp.nv50.ndef) CopyMemory(p->defs, sp.nv50.defs, sp.nv50.ndef * sizeof(struct sh_nv50_def));
-    /* each program at a fresh place of its segment (gpu3d.c: no rewrite in place) */
+    /* a place nothing runs from (make_room); the bind flushes the code cache (g3d_programs) */
     dst = (DWORD *)(d3dhw_code_cpu() + (stage ? G3D_FP_SEG : G3D_VP_SEG) + p->off);
     CopyMemory(dst, sp.code, sp.code_words * 4);
     (void)*(volatile DWORD *)&dst[sp.code_words - 1];   /* the writes land before what follows */
@@ -1567,6 +1589,7 @@ static BOOL prepare(D3DCTX *c, BOOL points)
     tries = 0;
 again:
     epoch = cache_epoch;
+    draw_clock = pc.clock;
     uvp = ufp = NULL;
     if (call.lay.vreg_mask) {
         if (!(uvp = user_prog_t(c, 0))) return FALSE;
@@ -1582,7 +1605,7 @@ again:
             if (uvp->info.out[i].sem == IR_SEM_COLOR && uvp->info.out[i].sem_index == 1) c->ff.vs_writes_specular = 1;
         }
     if (c->ps_serial && !(ufp = user_prog_t(c, 1))) return FALSE;
-    if (epoch != cache_epoch) {         /* the pixel shader's compile reset the cache */
+    if (epoch != cache_epoch) {         /* the pixel shader's compile dropped the vertex shader's program */
         if (tries++) return FALSE;
         goto again;
     }
@@ -1632,7 +1655,7 @@ again:
     vp = uvp ? uvp : get_prog_t(0, &vk, sizeof vk);
     fp = ufp ? ufp : get_prog_t(1, &pk, sizeof pk);
     if (!vp || !fp) return FALSE;
-    /* a compile reset the cache: the programs got before it are gone */
+    /* a compile dropped a program got before it */
     if (epoch != cache_epoch) {
         if (tries++) return FALSE;
         goto again;

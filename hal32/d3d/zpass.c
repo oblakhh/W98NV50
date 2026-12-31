@@ -23,11 +23,11 @@
  * Runs only inside a Lock (or a partial depth fill) of a Z buffer drawn
  * into since its last lock; nothing here is emitted or allocated for an
  * application that never locks its Z buffer. The programs are compiled
- * at the first such lock and kept at D3D_CODE_INTERNAL of the code
- * segments (the program cache stays below it) until the 3D context's
- * buffers are made again (d3dhw_epoch). The pass leaves the 3D state as
- * a dropped batch would (d3dhw_state_lost): the next draw emits its
- * targets, programs, render states, viewport, textures and vertex
+ * at the first such lock and kept at D3D_VP_INTERNAL and D3D_FP_INTERNAL
+ * of the code segments (the program cache stays below them) until the 3D
+ * context's buffers are made again (d3dhw_epoch). The pass leaves the 3D
+ * state as a dropped batch would (d3dhw_state_lost): the next draw emits
+ * its targets, programs, render states, viewport, textures and vertex
  * streams again.
  */
 #include "d3d/d3d.h"
@@ -67,11 +67,11 @@ static void m1(DWORD mthd, DWORD v)
 }
 
 /* one program into its segment's internal area; FALSE: does not fit */
-static BOOL place(const struct sh_program *p, DWORD seg)
+static BOOL place(const struct sh_program *p, DWORD at)
 {
     DWORD *dst;
     if (p->code_words * 4 > D3D_CODE_INTERNAL_SIZE || p->nv50.ndef) return FALSE;
-    dst = (DWORD *)(d3dhw_code_cpu() + seg + D3D_CODE_INTERNAL);
+    dst = (DWORD *)(d3dhw_code_cpu() + at);
     CopyMemory(dst, p->code, p->code_words * 4);
     (void)*(volatile DWORD *)&dst[p->code_words - 1];  /* the writes land before what follows */
     return TRUE;
@@ -88,7 +88,7 @@ static BOOL programs(DWORD epoch)
     ZeroMemory(&fp, sizeof fp);
     ok = sh_compile_internal(SH_INT_POS_VP, &vp, &d) == SH_OK && sh_compile_internal(SH_INT_ZCONV16_FP, &fp, &d) == SH_OK &&
          sh_nv50_link(&vp, &fp, &zp.lk, &d) == SH_OK;
-    if (ok && (!place(&vp, G3D_VP_SEG) || !place(&fp, G3D_FP_SEG))) {
+    if (ok && (!place(&vp, G3D_VP_SEG + D3D_VP_INTERNAL) || !place(&fp, G3D_FP_SEG + D3D_FP_INTERNAL))) {
         ok = FALSE;
         d.msg[0] = 0;
     }
@@ -98,8 +98,8 @@ static BOOL programs(DWORD epoch)
         zp.vi.defs = zp.fi.defs = NULL;
         zp.attr = vp.nv50.in[0].hw;
         zp.epoch = epoch;
-        if (!zp.n_log++) hal_log("Z lock on the card: programs %lu + %lu instructions at %lx of the code segments",
-                                 vp.nv50.instructions, fp.nv50.instructions, (DWORD)D3D_CODE_INTERNAL);
+        if (!zp.n_log++) hal_log("Z lock on the card: programs %lu + %lu instructions at %lx and %lx of the code segments",
+                                 vp.nv50.instructions, fp.nv50.instructions, (DWORD)D3D_VP_INTERNAL, (DWORD)D3D_FP_INTERNAL);
     } else {
         zp.failed = TRUE;
         hal_log("Z lock on the card: the programs do not compile or fit (%s): the CPU converts", d.msg);
@@ -196,7 +196,7 @@ BOOL zpass_convert(SURFREC *z, u64 dst)
     pb_begin(p, S3D, NV50_3D_DEPTH_RANGE_NEAR(0), 2);
     pb_push(p, fui(0.0f));
     pb_push(p, fui(1.0f));
-    g3d_programs(p, &zp.vi, D3D_CODE_INTERNAL, &zp.fi, D3D_CODE_INTERNAL, &zp.lk);
+    g3d_programs(p, &zp.vi, D3D_VP_INTERNAL, &zp.fi, D3D_FP_INTERNAL, &zp.lk);
     /* the position as an immediate attribute (g3d_init's way; draw.c
      * bind_streams sets every attribute again for the next draw) */
     pb_space(p, 40);

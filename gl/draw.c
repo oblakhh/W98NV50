@@ -4,9 +4,8 @@
  * (docs/history/plans/opengl-plan.md 4.5). Structured after the Direct3D HAL's
  * hal32/d3d/draw.c, which is proven on the card:
  *   - the program cache: fixed-function keys (ffmap.c gl_ffmap_keys),
- *     hashed, compiled by the shader compiler, each program at a fresh
- *     offset of its code segment (gpu3d.c: no rewrite in place), the whole
- *     cache reset after an idle wait when a segment is full (get_prog);
+ *     hashed, compiled by the shader compiler, the programs used longest
+ *     ago dropped when the cache is full (get_prog, pushbuf/pcache.h);
  *   - constants: the four buffers of g3d.h, bound once by g3d_init,
  *     uploaded as differences against a shadow (g3d_cb_update; cb_data);
  *   - textures: the units' TIC/TSC entries and bindings (tex.c
@@ -33,13 +32,30 @@ static void m1(struct pb *p, u32 mthd, u32 v)
 
 /* ------------------------------------------------------------ programs */
 
-void gl_prog_reset(void)
+/* A free place and room for a program's code: when there is none, the
+ * programs used longest ago go, one by one. Their code is overwritten, so
+ * the GPU must be done with it: a draw is in the batch of its programs'
+ * last use or the next few (a texture or the ring may kick in between). The
+ * last GL_KH_N kicks' fences are at hand (kh), so a program not used for
+ * longer than those waits for the oldest of them, which has nearly always
+ * passed, and any other for everything queued. */
+static u32 make_room(u32 stage, u32 hash, u32 bytes)
 {
-    if (gl_scr.ncompiled) gl_idle();    /* nothing may still run the old code */
-    memset(gl_scr.progs, 0, GL_MAX_PROGS * sizeof(struct gl_prog));
-    gl_scr.seg_next[0] = gl_scr.seg_next[1] = 0;
-    gl_scr.vp = gl_scr.fp = NULL;
-    gl_log("program cache reset after %u programs", gl_scr.ncompiled);
+    /* the GPU prefetches past a program's end: 4 KiB of the segment stay free (g3d.h) */
+    u32 i, v, limit = (stage ? G3D_FP_SIZE : G3D_VP_SIZE) - 0x1000u;
+    while ((i = pcache_place(&gl_scr.pc, stage, hash, bytes, limit)) == PCACHE_END) {
+        if ((v = pcache_oldest(&gl_scr.pc)) == PCACHE_END) return PCACHE_END;
+        if (gl_scr.batch - gl_scr.progs[v].batch < GL_KH_N + 16u || gl_scr.kh_next < GL_KH_N) gl_idle();
+        else gl_wait(gl_scr.kh[gl_scr.kh_next % GL_KH_N].seq);
+        if (gl_scr.vp == &gl_scr.progs[v]) gl_scr.vp = NULL;
+        if (gl_scr.fp == &gl_scr.progs[v]) gl_scr.fp = NULL;
+        gl_scr.progs[v].used = 0;
+        pcache_drop(&gl_scr.pc, v);
+        if (gl_scr.ndropped++ < 4 || !(gl_scr.ndropped & 255))
+            gl_log("program cache full: %u dropped so far of %u compiled, %u held", gl_scr.ndropped, gl_scr.ncompiled,
+                   gl_scr.pc.count);
+    }
+    return i;
 }
 
 static void as_program(const struct gl_prog *p, struct sh_program *out)
@@ -66,19 +82,30 @@ static void key_log(const struct ffps_key *k)
     gl_log("  %u stage(s), fog %u, specular add %u, dither %u", k->nstages, k->fog, k->specular_add, k->dither);
 }
 
+/* A bound program is looked up only when the state behind its key changes,
+ * so draws may use it long after: it was in use until now */
+static void still_used(const struct gl_prog *p)
+{
+    if (!p) return;
+    pcache_use(&gl_scr.pc, (u32)(p - gl_scr.progs));
+    gl_scr.progs[p - gl_scr.progs].batch = gl_scr.batch;
+}
+
 static const struct gl_prog *get_prog(u32 stage, const void *key, u32 keylen)
 {
-    u32 h = ff_key_hash(key, keylen), i, freei = GL_MAX_PROGS, bytes;
+    u32 h = ff_key_hash(key, keylen), i, bytes;
     struct sh_program sp;
     struct sh_diag d;
     struct gl_prog *p;
     u32 *dst;
     int r;
-    for (i = 0; i < GL_MAX_PROGS; i++) {
+    for (i = pcache_first(&gl_scr.pc, h); i != PCACHE_END; i = pcache_next(&gl_scr.pc, i)) {
         p = &gl_scr.progs[i];
-        if (p->used && p->stage == stage && p->hash == h && p->keylen == keylen && !memcmp(p->key, key, keylen))
+        if (p->stage == stage && p->hash == h && p->keylen == keylen && !memcmp(p->key, key, keylen)) {
+            pcache_use(&gl_scr.pc, i);
+            p->batch = gl_scr.batch;
             return p;
-        if (!p->used && freei == GL_MAX_PROGS) freei = i;
+        }
     }
     memset(&sp, 0, sizeof sp);
     r = stage ? sh_compile_ffps((const struct ffps_key *)key, &sp, &d)
@@ -88,25 +115,20 @@ static const struct gl_prog *get_prog(u32 stage, const void *key, u32 keylen)
         return NULL;
     }
     bytes = (sp.code_words * 4 + 255) & ~255u;
-    if (sp.nv50.ndef > GL_MAX_DEFS || bytes + 0x1000 > G3D_SEG_SIZE) {
+    if (sp.nv50.ndef > GL_MAX_DEFS || (i = make_room(stage, h, bytes)) == PCACHE_END) {
         gl_log("%s program too large (%u defs, %u bytes)", stage ? "pixel" : "vertex", sp.nv50.ndef, bytes);
         sh_program_free(&sp);
         return NULL;
     }
-    /* the GP prefetches past a program's end: 4 KiB of the segment stay free (g3d.h) */
-    if (freei == GL_MAX_PROGS || gl_scr.seg_next[stage] + bytes + 0x1000 > G3D_SEG_SIZE) {
-        gl_prog_reset();
-        freei = 0;
-    }
-    p = &gl_scr.progs[freei];
+    p = &gl_scr.progs[i];
     memset(p, 0, sizeof *p);
     p->used = 1;
     p->stage = (u8)stage;
     p->hash = h;
     p->keylen = keylen;
     memcpy(p->key, key, keylen);
-    p->off = gl_scr.seg_next[stage];
-    gl_scr.seg_next[stage] += bytes;
+    p->batch = gl_scr.batch;
+    p->off = pcache_offset(&gl_scr.pc, i);
     p->info = sp.nv50;
     p->info.defs = NULL;
     if (sp.nv50.ndef) memcpy(p->defs, sp.nv50.defs, sp.nv50.ndef * sizeof(struct sh_nv50_def));
@@ -129,10 +151,12 @@ static int programs(struct gl_context *c)
     u32 tries = 0;
 again:
     gl_ffmap_keys(c, &vk, &pk);
+    still_used(gl_scr.vp);
+    still_used(gl_scr.fp);
     vp = get_prog(0, &vk, sizeof vk);
     fp = vp ? get_prog(1, &pk, sizeof pk) : NULL;
     if (!vp || !fp) return 0;
-    if (!vp->used || vp->stage != 0 || vp->hash != ff_key_hash(&vk, sizeof vk)) {   /* fp's compile reset the cache */
+    if (!vp->used || vp->stage != 0 || vp->hash != ff_key_hash(&vk, sizeof vk)) {   /* fp's compile dropped it */
         if (tries++) return 0;
         goto again;
     }

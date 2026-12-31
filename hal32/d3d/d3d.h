@@ -197,7 +197,8 @@ DWORD    d3dhw_epoch(void);             /* 0: no 3D context (none is made); else
 /* where in each code segment the internal programs are (zpass.c): the
  * program cache (draw.c) stays below, the 4 KiB the GP prefetches past
  * the end follow (g3d.h G3D_CODE_SIZE) */
-#define  D3D_CODE_INTERNAL (G3D_SEG_SIZE - 0x3000u)
+#define  D3D_VP_INTERNAL (G3D_VP_SIZE - 0x3000u)
+#define  D3D_FP_INTERNAL (G3D_FP_SIZE - 0x3000u)
 #define  D3D_CODE_INTERNAL_SIZE 0x2000u
 DWORD    d3dhw_txc_cpu(void);           /* CPU address of the TIC table (TSC table at G3D_TSC_OFF) */
 u64      d3dhw_txc_gpu(void);

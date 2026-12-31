@@ -1206,8 +1206,8 @@ a DirectDraw game sets its ramp on its new primary again.
   2047, Mesa's ZF32 sampler view, unnormalised coordinates, point
   sampling, `g3d_tex`'s `G3D_TEX_RECT` and `G3D_TIC0_Z32F`) and one quad
   over the buffer runs the internal program `SH_INT_ZCONV16_FP`
-  (`shader/frontend/internal.c`, placed at `D3D_CODE_INTERNAL` of the code
-  segments, below which the program cache stays), which writes round(z *
+  (`shader/frontend/internal.c`, placed at `D3D_FP_INTERNAL` of the code
+  segment, below which the program cache stays), which writes round(z *
   65535) by `zconv.h`'s rule into an R16_UNORM target, block-linear in
   VRAM, made at the first such Lock and freed with the Z buffer (GPU
   budget). No Z is bound for the pass, and the 3D state is emitted again
@@ -1879,25 +1879,30 @@ indices when a level or its palette changed (`texmap.h` row `P8`,
   (buffers 2 and 3) carry bump-env, fog, point-size and clip-plane values
   (`shader/backend/nv50/design.md` section 1). Only the words that differ
   from the HAL's copy of each buffer go out (section 26).
-- **The program cache** (`d3d/draw.c`, `get_prog`): 160 programs, fixed
+- **The program cache** (`d3d/draw.c`, `get_prog`): 512 programs, fixed
   function and application ones alike, keyed by stage, kind and the key's
-  bytes (the fixed-function key, or the `UKEY`), found by a hash and a
-  walk over the table. Code goes into a 512 KB segment per stage in the
-  code buffer, each program at a fresh place (no rewrite in place), up to
-  `D3D_CODE_INTERNAL`, above which the HAL's internal programs sit (8 KB
-  starting 12 KB below each segment's end, the last 4 KB being the
-  prefetch pad, in the segments `G3D_VP_SEG` and `G3D_FP_SEG`). The
-  table entry keeps a copy of the program info and up to 96 defs (no
-  pointer into a process's heap). When the table or a segment is full the
-  cache waits for the channel (nothing may still run the old code) and
-  starts again as a whole (`3D: program cache reset after N programs`).
-  There is no LRU eviction. **The memo**: for each lookup kind (stage,
+  bytes (the fixed-function key, or the `UKEY`), found through a hash
+  index (`pushbuf/pcache.h`, which OpenGL uses too). Code goes into a 1 MB
+  segment for the vertex programs and a 512 KB one for the pixel programs
+  (`G3D_VP_SEG`, `G3D_FP_SEG`: no geometry programs run, so the vertex
+  programs have their segment too). The HAL's internal programs sit at
+  `D3D_VP_INTERNAL` and `D3D_FP_INTERNAL`, 12 KB below each segment's end,
+  the last 4 KB being the prefetch pad. The table entry keeps a copy of
+  the program info and up to 96 defs (no pointer into a process's heap).
+  When there is no free place or no gap for the code, the programs used
+  longest ago go, one by one (`make_room`). Their code is overwritten, so
+  the GPU must be done with it: a program not looked up for 64 kicks has a
+  fence that nearly always has passed, a younger one waits for everything,
+  the pushbuffer's draws kicked first. The log says
+  `3D: program cache full: N dropped so far`. A five-minute
+  match of the UT2003 demo with 12 bots needs 271 programs, with 505 KB
+  of vertex code. **The memo**: for each lookup kind (stage,
   fixed-function or application) the program found last is compared
   first, in full, before the hash and the walk: most draws ask for the
   same programs as the draw before (3DMark2001 SE's game tests,
   2026-11-18: the hash and the walk had grown with OpenGL's key fields to
   20 % more `prog` time, 0.8 % of a high-detail frame). The full compare
-  means a reset cannot hand out a stale program. The fixed-function keys'
+  means a dropped program is never handed out. The fixed-function keys'
   layout is shared with the OpenGL driver, and `test_ffkeys` holds a digest of
   Direct3D's programs to show OpenGL's fields change none of them.
 - The application programs compiled are logged, the first 64

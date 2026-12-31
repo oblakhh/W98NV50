@@ -18,6 +18,8 @@ To update from 0.14.1, follow `INSTALL.md` section 7.
 - **Games see driver version 10.14.2.0.** They compare it with NVIDIA's
   version numbers, and 0.14.2.0 is lower than any of those. The driver's
   own version stays 0.14.2.
+- **Fewer stutters** in games with many effects. Unreal Tournament 2003
+  dropped a frame now and then, in Direct3D and more often in OpenGL.
 
 ## W98NV50 0.14.1 (2026-12-31)
 

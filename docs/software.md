@@ -1013,8 +1013,8 @@ without them).
 - **With vs 1.1 advertised it takes hardware T&L, not vertex shaders**:
   DX8 vertex declarations without code and the HAL's fixed-function
   vertex programs. It creates its own ps 1.1 pixel shaders (up to 73
-  instructions). The program cache fills up and starts again
-  (`docs/open-points.md` "The program cache starts again as a whole").
+  instructions). A match with bots needs more than 270 programs (the
+  program cache, `hal32/design.md` section 22).
   Without vertex shaders offered it uses software vertex processing.
 - **Frame rates**: the fly-by on Antalus 249 to 250 fps, the botmatch
   with 12 bots 131 to 136 (a GTS 250, the VM, 2026-11-16), the fly-by

@@ -60,7 +60,7 @@ enum {
     PW_PB,          /* pushbuffer or IB ring full */
     PW_TEXBLT,      /* TEXBLT: source/destination idle */
     PW_TEXFREE,     /* a texture's copy freed / the TSC table full */
-    PW_PROGRESET,   /* the program cache reset */
+    PW_PROGDROP,    /* a program dropped from the full cache */
     PW_FREE,        /* a surface, flip chain or shadow freed */
     PW_INIT,        /* channel and 3D buffers set up, torn down */
     PW_VBLANK,      /* WaitForVerticalBlank */

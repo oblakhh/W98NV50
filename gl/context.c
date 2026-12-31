@@ -85,7 +85,7 @@ int gl_drv_open(const struct gl_os *os)
         bo(&gl_scr.stack, G3D_STACK_SIZE, 0, "stack") || bo(&gl_scr.txc, G3D_TXC_SIZE, GL_BO_CPU, "TIC/TSC") ||
         bo(&gl_scr.cb, 4 * G3D_CB_MAX, 0, "constants") || bo(&gl_scr.ring, GL_RING_SIZE, GL_BO_CPU, "vertex ring") ||
         bo(&gl_scr.staging, GL_STAGING_SIZE, GL_BO_CPU, "staging") ||
-        !(gl_scr.progs = (struct gl_prog *)gl_alloc(GL_MAX_PROGS * sizeof(struct gl_prog)))) {
+        !(gl_scr.progs = (struct gl_prog *)gl_alloc(PCACHE_PLACES * sizeof(struct gl_prog)))) {
         screen_free();
         return 1;
     }
