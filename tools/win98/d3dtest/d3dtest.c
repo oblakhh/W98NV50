@@ -3581,13 +3581,17 @@ static void d4_scenes(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
  *     its pre-transformed vertices and gives FOGTABLESTART/END in eye
  *     units (Shadows of the Empire, hal32/design.md 24 "Table fog of
  *     execute buffers").
+ *   TFK_RHW_EYE: as TFK_RHW without a projection, but with a fog that
+ *     would stay below 1/8 at every z from 0 to 1: w = 1 / rhw (Thief II,
+ *     hal32/design.md 24 "Table fog without a projection").
  * The quads of TFK_PERSP and TFK_ORTHO are screen rectangles: in view
  * space their corners are (X, Y) on the screen times the depth (PERSP),
  * a plane whose depth runs from zl at the left edge to zr at the right.
  */
 #define TF_C 0xFFF04010u
 #define TF_FOG 0x0020A0E0u
-enum { TFK_RHW, TFK_PERSP, TFK_ORTHO, TFK_DX3 };
+enum { TFK_RHW, TFK_PERSP, TFK_ORTHO, TFK_DX3, TFK_RHW_EYE };
+#define TF_IS_RHW(k) ((k) == TFK_RHW || (k) == TFK_RHW_EYE)
 typedef struct {
     const char *name;
     DWORD kind;
@@ -3625,6 +3629,13 @@ static const TFCASE tf_cases[] = {
     { "XYZRHW as Shadows of the Empire's, z 1 - 1 / w, w 10 .. 300, LINEAR 16 .. 165, no projection: w fog", TFK_DX3,
       FALSE, 16.0f, 165.0f, { D3DFOG_LINEAR, D3DFOG_NONE, D3DFOG_NONE }, { 0.0f, 0.0f, 0.0f },
       { 0.9f }, { 1.0f - 1.0f / 300.0f }, { 0.1f }, { 1.0f / 300.0f } },
+    { "XYZRHW, w 10 .. 300, EXP 0.01 as Thief II's, no projection: w fog",
+      TFK_RHW_EYE, FALSE, 16.0f, 165.0f, { D3DFOG_LINEAR, D3DFOG_EXP, D3DFOG_EXP2 }, { 0.0f, 0.01f, 0.008f },
+      { 0.9f, 0.9f, 0.9f }, { 1.0f - 1.0f / 300.0f, 1.0f - 1.0f / 300.0f, 1.0f - 1.0f / 300.0f },
+      { 0.1f, 0.1f, 0.1f }, { 1.0f / 300.0f, 1.0f / 300.0f, 1.0f / 300.0f } },
+    { "XYZRHW, a thin fog that still shows by z, no projection: z fog",
+      TFK_RHW, FALSE, 0.0f, 5.0f, { D3DFOG_LINEAR, D3DFOG_EXP, D3DFOG_EXP2 }, { 0.0f, 0.2f, 0.45f },
+      { 0.0f, 0.0f, 0.0f }, { 1.0f, 1.0f, 1.0f }, { 1.0f, 1.0f, 1.0f }, { 1.0f, 1.0f, 1.0f } },
 };
 #define TF_NCASES (sizeof tf_cases / sizeof tf_cases[0])
 static const TFCASE *g_tf = &tf_cases[0];
@@ -3669,7 +3680,7 @@ static DWORD want_tablefog(DWORD x, DWORD y)
     t = ((double)x - 1.5) / 66.0;
     if (c->kind == TFK_PERSP) d = 1.0 / (1.0 / c->zl[b] + (1.0 / c->zr[b] - 1.0 / c->zl[b]) * t);
     else if (c->kind == TFK_ORTHO) d = 0.1 * (c->zl[b] + (c->zr[b] - c->zl[b]) * t);
-    else if (c->proj || c->kind == TFK_DX3) d = 1.0 / (c->rl[b] + (c->rr[b] - c->rl[b]) * t);
+    else if (c->proj || c->kind == TFK_DX3 || c->kind == TFK_RHW_EYE) d = 1.0 / (c->rl[b] + (c->rr[b] - c->rl[b]) * t);
     else d = c->zl[b] + (c->zr[b] - c->zl[b]) * t;
     if (c->mode[b] == D3DFOG_LINEAR) f = c->end == c->start ? (d < c->end ? 1.0 : 0.0) : (c->end - d) / (c->end - c->start);
     else if (c->mode[b] == D3DFOG_EXP) f = tf_exp(-d * c->dens[b]);
@@ -3696,7 +3707,7 @@ static void scene_tablefog(LPDIRECT3DDEVICE7 d)
     IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_FOGVERTEXMODE, D3DFOG_NONE);
     IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_FOGSTART, tf_bits(c->start));
     IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_FOGEND, tf_bits(c->end));
-    if (c->kind != TFK_RHW || c->proj) {
+    if (!TF_IS_RHW(c->kind) || c->proj) {
         tf_projection(&m, c->kind == TFK_ORTHO);
         IDirect3DDevice7_SetTransform(d, D3DTRANSFORMSTATE_PROJECTION, &m);
         mat_identity(&m);
@@ -3704,13 +3715,13 @@ static void scene_tablefog(LPDIRECT3DDEVICE7 d)
         IDirect3DDevice7_SetTransform(d, D3DTRANSFORMSTATE_WORLD, &m);
     }
     /* pre-transformed vertices with rhw 0 are only drawn unclipped (Wine) */
-    if (c->kind == TFK_RHW) IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_CLIPPING, FALSE);
+    if (TF_IS_RHW(c->kind)) IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_CLIPPING, FALSE);
     for (b = 0; b < 3; b++) {
         float y0 = (float)tf_y0[b] - 0.5f, y1 = y0 + 12.0f;
         if (c->mode[b] == D3DFOG_NONE) continue;
         IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_FOGTABLEMODE, c->mode[b]);
         IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_FOGDENSITY, tf_bits(c->dens[b]));
-        if (c->kind == TFK_RHW) {
+        if (TF_IS_RHW(c->kind)) {
             TLV v[4];
             for (i = 0; i < 4; i++) {
                 v[i].x = (i & 1) ? 67.5f : 1.5f;
@@ -5148,7 +5159,7 @@ static void l_tablefog_scenes(void)
     static char names[TF_NCASES][120];
     DWORD i;
     for (i = 0; i < TF_NCASES; i++) {
-        if (tf_cases[i].kind != TFK_RHW || (tf_cases[i].proj && l_ver == 2)) continue;
+        if (!TF_IS_RHW(tf_cases[i].kind) || (tf_cases[i].proj && l_ver == 2)) continue;
         wsprintfA(names[i], "table fog, %s", tf_cases[i].name);
         g_tf = &tf_cases[i];
         l_expect(lscene_tablefog, names[i], want_tablefog, 2);

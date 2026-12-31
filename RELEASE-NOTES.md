@@ -6,6 +6,28 @@ was known not to work, newest first. To install, follow `INSTALL.md`.
 The settings are in `SETTINGS.md`, the tested games in `GAMES.md`, and
 troubleshooting and today's known limits in `TROUBLESHOOTING.md`.
 
+## W98NV50 0.14.1
+
+To update from 0.14.0, follow `INSTALL.md` section 7.
+
+### What is new
+
+- **Thief II shows its fog.** The game has it switched off at first:
+  turn on Options > Video > Advanced Options > Fogging.
+
+### What it needs
+
+The same cards and the same Windows as 0.14.0.
+
+### Tested with
+
+- **A real PC** with a GeForce 8800 GT: the Direct3D test programs and
+  the Thief II demo.
+
+### Known issues and limits
+
+- The limits of 0.14.0 stay.
+
 ## W98NV50 0.14.0 (2026-12-29)
 
 Every game can have its own settings, VESA DOS games run faster, and

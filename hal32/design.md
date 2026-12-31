@@ -1988,8 +1988,13 @@ runtime's (`docs/ddi/runtime.md` section 7):
   the hardware of its time, which fogged by w. Shadows of the Empire's
   Echo Base asks for LINEAR 16 .. 165, and fogged by z (0 to 1) it
   showed no fog at all (`docs/software.md` "Star Wars: Shadows of the
-  Empire"). DX5 and DX6 contexts keep the z rule without a projection
-  (`d3dtest legacy` L2/L3 table fog lines).
+  Empire").
+- **Table fog without a projection** goes by z in a context of DX5 or
+  later, as Windows does it (Wine's `test_table_fog_zw`), unless that
+  fog stays below 1/8 at every z from 0 to 1 (`draw.c` `z_fog_unseen`).
+  Such a fog is meant in units of view depth and takes w = 1 / rhw.
+  Thief II sets EXP with a density of 0.01: at most 1 % fog by z
+  (`d3dtest` TF and `d3dtest legacy` L2/L3 table fog lines).
 - Tested by `d3dtest legacy` L1: buffers with PROCESSVERTICES between
   the states and the triangles, one with a triangle after its EXIT, and
   the Z buffer of the device description's deepest depth cleared through
