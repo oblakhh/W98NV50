@@ -730,6 +730,26 @@ static void fog_constants(const D3DCTX *c, float color[4], float param[4], float
 }
 
 /*
+ * TRUE when the table fog the application asks for stays below 1/8 at
+ * every z from 0 to 1. No application asks for a fog nobody sees: its
+ * start, end and density are in eye units and mean w. Thief II (DX6, no
+ * projection) sets EXP with a density of 0.01, which is 1 % fog at z = 1.
+ * EXP and EXP2 are 1/8 at density * z = 0.1335 and 0.3654.
+ */
+static BOOL z_fog_unseen(const D3DCTX *c)
+{
+    float fs = rsf(c, D3DRS_FOGSTART), fe = rsf(c, D3DRS_FOGEND), d = rsf(c, D3DRS_FOGDENSITY);
+    switch (c->rs[D3DRS_FOGTABLEMODE]) {
+    case D3DFOG_EXP: return d < 0.1335f;
+    case D3DFOG_EXP2: return d < 0.3654f;
+    case D3DFOG_LINEAR:
+        if (fe == fs) return fe > 1.0f;                     /* a step at end (fog_constants) */
+        return -fs / (fe - fs) < 0.125f && (1.0f - fs) / (fe - fs) < 0.125f;
+    }
+    return FALSE;
+}
+
+/*
  * The table-fog depth of XYZRHW vertices: z for an affine projection,
  * else w = 1 / rhw (SDK "Eye-Relative vs. Z-based Depth"; Wine d3d9
  * test_fog, ddraw7 test_table_fog_zw). A T&L context gets the projection
@@ -739,13 +759,15 @@ static void fog_constants(const D3DCTX *c, float color[4], float param[4], float
  * buffers) always takes w: its games set no projection for their
  * pre-transformed vertices and give FOGTABLESTART/END in eye units, for
  * the hardware of their time that fogged by w (hal32/design.md 24 "Table
- * fog of execute buffers", d3dtest L1).
+ * fog of execute buffers", d3dtest L1). A later context without a
+ * projection takes w too when its fog cannot show by z (z_fog_unseen).
  */
 static BOOL rhw_fog_w(const D3DCTX *c)
 {
     const D3DMATRIX *p = &c->proj;
     if (c->dxif == 0) return TRUE;
-    return !(p->_14 == 0.0f && p->_24 == 0.0f && p->_34 == 0.0f && p->_44 == 1.0f && c->wnear == c->wfar);
+    if (!(p->_14 == 0.0f && p->_24 == 0.0f && p->_34 == 0.0f && p->_44 == 1.0f && c->wnear == c->wfar)) return TRUE;
+    return z_fog_unseen(c);
 }
 
 /* the largest point size: D3DRS_POINTSIZE_MAX, at most the hardware's

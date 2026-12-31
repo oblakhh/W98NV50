@@ -847,8 +847,17 @@ table fog test. It uses no P8 textures.
 
 ### Thief II: The Metal Age demo
 
-Looking Glass, 2000. **Needs**: as the Thief demo. It uses no P8
-textures.
+Looking Glass, 2000. **Needs**: as the Thief demo, and table fog by w.
+It uses no P8 textures.
+
+- **Fog is an option of the game**, off by default: Options > Video >
+  Advanced Options > Fogging. Its state is saved when the game is left
+  through its menu.
+- **Its fog is table fog**: FOGTABLEMODE EXP with a density of 0.01 on
+  XYZRHW vertices without a projection. The HAL takes it by w
+  ([hal32/design.md](../hal32/design.md) 24, "Table fog without a
+  projection").
+- **As a test**: the demo's mission is foggy from its first window on.
 
 ### Unreal Special Edition demo
 

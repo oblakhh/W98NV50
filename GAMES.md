@@ -67,7 +67,7 @@ Soldier of Fortune II demo   | 2002 | OpenGL 1.1          | 0.10.0 | works
 Star Trek Elite Force demo   | 2000 | OpenGL 1.1          | 0.12.0 | works
 The Neverhood                | 1996 | DirectDraw          | 0.10.0 | works
 Thief demo                   | 1998 | DirectX 6           | 0.13.0 | works
-Thief II demo                | 2000 | DirectX 6           | 0.13.0 | works
+Thief II demo                | 2000 | DirectX 6           | 0.14.1 | works
 ThinkTanks demo              | 2003 | OpenGL 1.1          | 0.10.0 | works
 Tomb Raider III demo         | 1998 | Direct3D            | 0.13.0 | works
 Tribes 2                     | 2001 | OpenGL 1.1          | 0.10.0 | works
@@ -162,6 +162,8 @@ Wolfenstein 3D             | 1992 | DOS VGA  | 0.10.0 | works
   game's own.
 - **Soldier of Fortune II demo** draws antialiased by itself with
   `r_ext_multisample 4` in its console, without the Games tab.
+- **Thief II**: its fog is off at first. Turn on Options > Video >
+  Advanced Options > Fogging.
 - **Unreal Special Edition demo**: it has no Direct3D or OpenGL and
   looks best through a Glide wrapper, dgVoodoo 1.50 Beta2
   (https://github.com/dege-diosg/dgVoodoo). Copy its GLIDE2X.DLL into
