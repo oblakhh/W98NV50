@@ -380,9 +380,38 @@ static void log_bar_regs( const char *when )
     dbg_printf( "SetDisplayMode: %s: 1700 %lx 1708 %lx 170c %lx\n", when, v[0], v[1], v[2] );
 }
 
-static void ClearVisibleScreen( void )
+/* Black over the picture's memory before a native set of another mode:
+ * MODE_SET clears nothing, and the picture before it would show in the new
+ * mode's size and depth until GDI has painted. The screen selector starts at
+ * that memory while a native mode is up. Not for a set that keeps GDI's
+ * globals: nobody repaints after a settings change. Statics for the inline
+ * assembly. 67h: EDI and ECX in 16-bit code. */
+static WORD  clear_sel;
+static DWORD clear_dwords;
+static void clear_picture( const struct vbe_mode *m )
 {
-    /* VBE 4F02 without bit 15 has cleared the framebuffer already. */
+    DWORD bytes = (DWORD)m->pitch * m->height;
+    if( !ScreenSelector || !native_sets || dwFbOffset != native_fb_offset ) return;
+    if( bytes - 1 > GetSelectorLimit( ScreenSelector ) ) return;
+    clear_sel = ScreenSelector;
+    clear_dwords = bytes >> 2;
+    _asm {
+        push    es
+        push    eax
+        push    ecx
+        push    edi
+        mov     es, clear_sel
+        mov     ecx, clear_dwords
+        xor     edi, edi
+        xor     eax, eax
+        cld
+        db      67h, 0F3h, 66h, 0ABh    ; rep stosd es:[edi]
+        pop     edi
+        pop     ecx
+        pop     eax
+        pop     es
+    }
+    dbg_printf( "clear_picture: %lu KB black for %ux%ux%u\n", bytes >> 10, m->width, m->height, m->bpp );
 }
 
 /* Set the currently configured mode (wXRes/wYRes) in hardware.
@@ -498,6 +527,8 @@ static int SetDisplayMode( WORD wXRes, WORD wYRes, int flags )
         const struct vbe_mode *m = vbe_find( modelist, wXRes, wYRes, wBpp );
         if( !(flags & SDM_KEEP) && !policy_deferred )
             settings_get();             /* the display policy (T2, API 9) */
+        if( m && (flags & SDM_FULL) )
+            clear_picture( m );
         if( m && native_set( m ) ) {
             log_bar_regs( "after MODE_SET" );
             if( retry ) {
@@ -751,8 +782,6 @@ int PhysicalEnable( void )
     CallVDD( VDD_POST_MODE_CHANGE );
     CallVDD( VDD_SAVE_DRIVER_STATE );
 
-    ClearVisibleScreen();
-
     return( 1 );    /* All good. */
 }
 
@@ -840,11 +869,8 @@ void __far RestoreDesktopMode( void )
     /* Poke the VDD now that everything is restored. */
     CallVDD( VDD_SAVE_DRIVER_STATE );
 
-    /* Is the GDI channel still good after the VBIOS had the screen? The
-     * repaint that follows covers the test pixels. */
+    /* Is the GDI channel still good after the VBIOS had the screen? */
     accel_selftest();
-
-    ClearVisibleScreen();
 }
 
 

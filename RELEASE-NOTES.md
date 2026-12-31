@@ -20,6 +20,8 @@ To update from 0.14.1, follow `INSTALL.md` section 7.
   own version stays 0.14.2.
 - **Fewer stutters** in games with many effects. Unreal Tournament 2003
   dropped a frame now and then, in Direct3D and more often in OpenGL.
+- **No leftovers of the old picture** flash up when a game changes the
+  resolution, as Thief II does for its books.
 
 ## W98NV50 0.14.1 (2026-12-31)
 
