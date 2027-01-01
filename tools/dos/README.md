@@ -18,7 +18,7 @@ at `/opt/watcom` or `$WATCOM`). `make baremetal` runs them.
 | --- | --- | --- |
 | `pcidump/` (`PCIDUMP.EXE`, `PCISET.EXE`) | `PCIDUMP`: every PCI function's IDs, BARs, IRQ line and pin, the bridges' bus numbers and I/O/memory windows, 256 bytes of the LPC bridge, every bridge and every card, the LPC PIRQ routing, the `$PIR` table with its checksum and INT 1Ah B10Eh. Writes nothing. `PCISET BB:DD.F REG.W VALUE`: single register writes with read-back. The address map changes with the cards in the slots, so ranges for `PCISET` come from a dump of the same configuration | 16-bit DOS |
 | `vgatest/` (`VGATEST.EXE`) | `VGATEST [seconds] [13]`: colour bars in mode 13h, then in VBE 0101h (640x480x256, banked through 4F05h), then the starting mode again. The INT 10h answers to the screen and `C:\VGATEST.LOG`. The drawing builds its far pointers per row: one build through Open Watcom's `-ox` trashed the DOS box's memory (2026-11-15, the compiler finding is written up in `issues/`) | 16-bit DOS |
-| `lfbtest/` (`LFBTEST.EXE`, `DOS32A.TXT`, `selftest.sh`) | `LFBTEST [seconds] [mode]`: VBE 4F00h/4F01h for a 640x480 mode with the linear framebuffer (32, else 24, else 8 bpp, or the hex `mode` given), the card's BAR1/BAR3 from the PCI BIOS (PhysBasePtr lies at BAR3 + 16 MiB on the GTS 250), 4F02h with bit 14, DPMI 0800h on PhysBasePtr, colour bars in a white frame through that mapping (8 bars: red, green, blue, yellow, cyan, magenta, grey, black, at 8 bpp VGATEST's 15), read back, held `seconds` (default 5), mode 3 again. The rest is below the table | 32-bit DOS, DOS/32A bound in |
+| `lfbtest/` (`LFBTEST.EXE`, `DOS32A.TXT`, `selftest.sh`) | `LFBTEST [seconds] [mode]`: VBE 4F00h/4F01h for a 640x480 mode with the linear framebuffer (32, else 24, else 8 bpp, or the hex `mode` given, which may be 15 or 16 bpp too), the card's BAR1/BAR3 from the PCI BIOS (PhysBasePtr lies at BAR3 + 16 MiB on the GTS 250), 4F02h with bit 14, DPMI 0800h on PhysBasePtr, colour bars in a white frame through that mapping (8 bars: red, green, blue, yellow, cyan, magenta, grey, black, at 8 bpp VGATEST's 15), read back, held `seconds` (default 5), mode 3 again. The rest is below the table | 32-bit DOS, DOS/32A bound in |
 | `vbepace/` (`VBEPACE.EXE`, `DOS32A.TXT`, `selftest.sh`) | `VBEPACE [seconds] [phases] [mode]`: what a DOS game's timing and page flips meet, measured inside the DOS program with the time-stamp counter. The rest is below the table | 32-bit DOS, DOS/32A bound in |
 | `nv50info/` (`NV50INFO.EXE`, `DOS32A.TXT`, `selftest.sh`) | `NV50INFO [/DEV bb:dd.f] [/Q] [/WIN] [switches]`: the card-information package of [tools/cardinfo/README.md](../cardinfo/README.md) in plain DOS, the DOS backend of its report code. The rest is below the table | 32-bit DOS, DOS/32A bound in |
 
@@ -85,8 +85,8 @@ DOS/32A runs with the DOS box's defaults.
 **Self-tests.** `lfbtest/selftest.sh`, `vbepace/selftest.sh` and
 `nv50info/selftest.sh` run the program under FreeDOS in a throwaway
 QEMU with QEMU's own VGA (no card, no Windows VM): they test the
-program, not the numbers. LFBTEST's draws 0142h (640x480x32) and 0101h,
-reads them back and refuses a bad mode (2026-11-15). NV50INFO's ends
+program, not the numbers. LFBTEST's draws 0142h (640x480x32), 0101h and 0111h
+(16 bpp), reads them back and refuses a bad mode. NV50INFO's ends
 with the exit codes 0 4 2 0 4 for `/?`, no card, a wrong argument,
 QEMU's VGA with `/ANY` and an empty `/DEV`, no image in its ZIP, the
 C0000h copy and `README.TXT` in `NV50INFO\FIRMWARE\`, and `check`

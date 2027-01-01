@@ -6,7 +6,7 @@
  *
  *   LFBTEST [seconds] [mode]   hold the picture `seconds` (default 5, 1-60);
  *                              `mode` (hex, e.g. 112): that VBE mode instead
- *                              of the search below
+ *                              of the search below, at 8, 15, 16, 24 or 32 bpp
  *
  * Steps:
  *   1  VBE 4F00h: the mode list; 4F01h on each mode for a 640x480 mode with
@@ -244,16 +244,18 @@ static u32 colour_at(u32 x, u32 y)
 
 static void put(u32 x, u32 y, u32 c)
 {
-    volatile u8 *p = fb + y * pitch + x * (bpp / 8);
+    volatile u8 *p = fb + y * pitch + x * ((bpp + 7) / 8);
     if (bpp == 32) *(volatile u32 *)p = c;
+    else if (bpp == 16 || bpp == 15) *(volatile u16 *)p = (u16)c;
     else if (bpp == 24) { p[0] = (u8)c; p[1] = (u8)(c >> 8); p[2] = (u8)(c >> 16); }
     else *p = (u8)c;
 }
 
 static u32 get(u32 x, u32 y)
 {
-    volatile u8 *p = fb + y * pitch + x * (bpp / 8);
+    volatile u8 *p = fb + y * pitch + x * ((bpp + 7) / 8);
     if (bpp == 32) return *(volatile u32 *)p;
+    if (bpp == 16 || bpp == 15) return *(volatile u16 *)p;
     if (bpp == 24) return (u32)p[0] | (u32)p[1] << 8 | (u32)p[2] << 16;
     return *p;
 }
@@ -394,7 +396,7 @@ int main(int argc, char **argv)
     note("mode %03lx: %lux%lu", (u32)mode, xres, yres, 0);
     note("x%lu, memory model %lu, attributes %04lx, %lu bytes a line", bpp, vm.model, vm.attr, pitch);
     note(", PhysBasePtr %08lx\n", vm.phys, 0, 0, 0);
-    if (bpp != 32 && bpp != 24 && bpp != 8) {
+    if (bpp != 32 && bpp != 24 && bpp != 16 && bpp != 15 && bpp != 8) {
         note("%lu bpp: not drawn\n", bpp, 0, 0, 0);
         finish(4);
     }

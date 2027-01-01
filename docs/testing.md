@@ -712,7 +712,10 @@ the processor before it reads the counter sees a good copy as late).
 in the current mode. `gdi16`: GDI's 16-bit readback calibration, `vsync`,
 `vsyncblt` (frames shown by Blt alone), `many`: the 5000 surfaces alone,
 `many full`: surfaces until the HAL's 16384 records are used up and
-CreateSurface refuses, `reclaim`, `exclkill`: a child in exclusive mode at 640x480x16 with its
+CreateSurface refuses, `reclaim`, `background`: for 60
+s a window draws from 12 surfaces in video memory and checks them, and
+you start a full-screen DOS program meanwhile and end it again (no
+surface changes without being lost, all are restored at the end), `exclkill`: a child in exclusive mode at 640x480x16 with its
 flip chain's second buffer on display ended by a plain TerminateProcess,
 the display's start for 5 s after it, the mode, then a second start with
 every HRESULT logged, the desktop's mode put back at the end (checks: the
@@ -1084,7 +1087,10 @@ header, maker, checksum, descriptors), sets no mode.
 VBE mode with the linear framebuffer at PhysBasePtr, colour bars drawn and
 read back (`tools/dos/README.md`).
 
-**Arguments.** `[seconds] [mode]`.
+**Arguments.** `[seconds] [mode]`, the mode in hex: 111 is 640x480x16, 112
+640x480x32, 114 800x600x16. In the VM type it at a full-screen prompt: a
+program that Windows starts in a window can die at its end
+(`docs/environment.md` 5.7).
 
 #### 3.2.17 `HELLO.EXE` (`make -C tools/win98 hello-test`)
 

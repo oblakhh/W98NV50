@@ -490,6 +490,10 @@ copies what changed to the card. `core/shadowfb.c` keeps the books, and
   draws, the VDD's save (43 pauses, because the VDD makes bank calls of
   its own before 39) and at the VM's end. After the VDD's restore the
   pages the program had used are read back in one go.
+- **Windows programs in the background lose nothing to it.** The mode
+  set clears video memory from 256 KB to 8 MB, where the desktop is. The
+  surfaces of a windowed program lie above 32 MB. DirectDraw refuses their
+  drawing while the DOS program has the display (`ddtest background`).
 - **Switched off** while a program runs, the card gets everything back at
   once, or at the end of the event that is under way: function 47 can
   give up the CPU while it allocates the memory.

@@ -41,6 +41,9 @@
  *   child killed with its flip chain on display, then a second start;
  *   what the display, the mode and the second start show (test_exclkill
  *   below).
+ * Background (alone as "ddtest background", not in the suite): a windowed
+ *   program goes on while the tester runs a full-screen DOS program
+ *   (test_background below).
  * T3 (vsync, also alone as "ddtest vsync"): the flip rate at 640x480x16
  *   for each vsync / frame-limit setting (set through the VxD) and
  *   DDFLIP_NOVSYNC / DDFLIP_INTERVALn, against the refresh on the line
@@ -3001,6 +3004,115 @@ static void test_vsync_blt(LPDIRECTDRAW dd, HWND wnd)
     settings_restore();
 }
 
+/* ---------------------------------------------------------------- background
+ * A windowed program that goes on while a full-screen DOS program has the
+ * display (alone as "ddtest background"; the DOS program is the tester's,
+ * docs/testing.md 3.2.1). BG_N surfaces of 512x512 fill the video memory
+ * after the desktop, which is what a DOS game's VBE mode clears. For
+ * BG_MS every surface in turn is, while it is not lost, blitted into the
+ * window and read back: bytes that changed under a surface DirectDraw does
+ * not call lost are a failure, and so is a call that fails for another
+ * reason than the loss or DDERR_SURFACEBUSY, DirectDraw's answer while the
+ * desktop is away. A lost one is restored as soon as that works,
+ * filled again and checked from then on. */
+#define BG_N 12
+#define BG_MS 60000u
+
+static DWORD bg_wrong(LPDIRECTDRAWSURFACE s, DWORD seed, HRESULT *hr)   /* every 31st row: reads of video memory are slow */
+{
+    DDSURFACEDESC sd;
+    DWORD x, y, row, bad = 0;
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    *hr = IDirectDrawSurface_Lock(s, NULL, &sd, DDLOCK_WAIT | DDLOCK_READONLY, NULL);
+    if (FAILED(*hr)) return 0;
+    row = sd.dwWidth * (sd.ddpfPixelFormat.dwRGBBitCount / 8);
+    for (y = 0; y < sd.dwHeight; y += 31) {
+        const BYTE *p = (const BYTE *)sd.lpSurface + y * sd.lPitch;
+        for (x = 0; x < row; x++)
+            if (p[x] != byte_at(x, y, seed)) bad++;
+    }
+    IDirectDrawSurface_Unlock(s, NULL);
+    return bad;
+}
+
+static void test_background(LPDIRECTDRAW dd, HWND wnd)
+{
+    LPDIRECTDRAWSURFACE prim = NULL, s[BG_N];
+    LPDIRECTDRAWCLIPPER clip = NULL;
+    DDSURFACEDESC sd;
+    DWORD i, t0, n = 0, blts = 0, looks = 0, losses = 0, back = 0, wrong = 0, refused = 0, busy = 0, other = 0, lo = ~0u, hi = 0;
+    BOOL lost[BG_N], all = TRUE;
+    HRESULT hr, first = 0;
+    RECT r = { 300, 200, 556, 456 };
+
+    ZeroMemory(s, sizeof s);
+    ZeroMemory(lost, sizeof lost);
+    SetWindowPos(wnd, HWND_TOPMOST, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_SHOWWINDOW);
+    settle(wnd, FALSE);
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    sd.dwFlags = DDSD_CAPS;
+    sd.ddsCaps.dwCaps = DDSCAPS_PRIMARYSURFACE;
+    hr = IDirectDraw_CreateSurface(dd, &sd, &prim, NULL);
+    check(SUCCEEDED(hr), "background: the primary", hr);
+    if (FAILED(hr)) return;
+    hr = IDirectDraw_CreateClipper(dd, 0, &clip, NULL);
+    if (SUCCEEDED(hr)) hr = IDirectDrawClipper_SetHWnd(clip, 0, wnd);
+    if (SUCCEEDED(hr)) hr = IDirectDrawSurface_SetClipper(prim, clip);
+    check(SUCCEEDED(hr), "background: the window's clipper", hr);
+    for (i = 0; i < BG_N; i++) {
+        hr = make_surface(dd, 512, 512, 0, &s[i]);
+        if (FAILED(hr)) { all = FALSE; first = hr; continue; }
+        bytes(s[i], i * 17 + 1, TRUE, &sd, &hr);
+        if ((DWORD)surf_ptr(s[i]) - fb_lin < lo) lo = (DWORD)surf_ptr(s[i]) - fb_lin;
+        if ((DWORD)surf_ptr(s[i]) - fb_lin > hi) hi = (DWORD)surf_ptr(s[i]) - fb_lin;
+    }
+    check(all, "background: the surfaces", first);
+    say("background: %d surfaces at VRAM %lx to %lx; start the DOS program now, %lu s", BG_N, lo, hi + 512 * 512, BG_MS / 1000);
+    first = 0;
+    for (t0 = GetTickCount(); GetTickCount() - t0 < BG_MS; n++) {
+        MSG m;
+        while (PeekMessageA(&m, NULL, 0, 0, PM_REMOVE)) DispatchMessageA(&m);
+        i = n % BG_N;
+        if (s[i]) {
+            if (IDirectDrawSurface_IsLost(prim) == DDERR_SURFACELOST) IDirectDrawSurface_Restore(prim);
+            if (IDirectDrawSurface_IsLost(s[i]) == DDERR_SURFACELOST) {
+                if (!lost[i]) {
+                    lost[i] = TRUE;
+                    if (!losses++) say("background: %lu ms: the first surface is lost", GetTickCount() - t0);
+                }
+                hr = IDirectDrawSurface_Restore(s[i]);
+                if (SUCCEEDED(hr)) bytes(s[i], i * 17 + 1, TRUE, &sd, &hr);
+                if (SUCCEEDED(hr)) {
+                    lost[i] = FALSE;
+                    if (!back++) say("background: %lu ms: the first surface is restored", GetTickCount() - t0);
+                } else refused++;
+            } else {
+                DWORD bad = bg_wrong(s[i], i * 17 + 1, &hr);
+                if (SUCCEEDED(hr)) looks++;
+                if (bad && !wrong++) say("background: %lu ms: surface %lu, not lost, has %lu wrong bytes", GetTickCount() - t0, i, bad);
+                if (SUCCEEDED(hr)) hr = IDirectDrawSurface_Blt(prim, &r, s[i], NULL, DDBLT_WAIT, NULL);
+                if (SUCCEEDED(hr)) blts++;
+                else if (hr == DDERR_SURFACEBUSY) busy++;
+                else if (hr != DDERR_SURFACELOST && !other++) first = hr;
+            }
+        }
+        Sleep(10);
+    }
+    say("background: %lu Blts, %lu looks; busy %lu times, lost %lu, restored %lu, Restore refused %lu times", blts, looks, busy, losses, back, refused);
+    check(wrong == 0, "background: no surface changed without being lost", 0);
+    check(other == 0, "background: no call failed but for the loss or the display being away", first);
+    check(losses != 0, "background: a DOS program took the display", 0);
+    for (i = 0, all = TRUE; i < BG_N; i++)
+        if (!s[i] || lost[i] || bg_wrong(s[i], i * 17 + 1, &hr) || FAILED(hr)) all = FALSE;
+    check(all, "background: at the end every surface is there and right", 0);
+    for (i = 0; i < BG_N; i++) if (s[i]) IDirectDrawSurface_Release(s[i]);
+    if (clip) IDirectDrawClipper_Release(clip);
+    IDirectDrawSurface_Release(prim);
+    SetWindowPos(wnd, NULL, 0, 0, 1, 1, SWP_NOZORDER);
+}
+
 /* ---------------------------------------------------------------- exclkill
  * A full-screen DirectDraw program killed (docs/ddi/runtime.md section 2,
  * "DDHELP cleans up after a killed full-screen DirectDraw application").
@@ -3396,6 +3508,11 @@ void __stdcall start(void)
     }
     if (ends_with("vsyncblt")) {
         test_vsync_blt(dd, wnd);
+        goto out;
+    }
+    if (ends_with("background")) {
+        vxd_open();
+        test_background(dd, wnd);
         goto out;
     }
     if (reclaim) {
