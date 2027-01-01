@@ -22,6 +22,8 @@ To update from 0.14.1, follow `INSTALL.md` section 7.
   dropped a frame now and then, in Direct3D and more often in OpenGL.
 - **No leftovers of the old picture** flash up when a game changes the
   resolution, as Thief II does for its books.
+- **OpenGL works after a DOS box on the VESA fallback**
+  (`NativeDisplay=0`). A new OpenGL program could fail there.
 
 ## W98NV50 0.14.1 (2026-12-31)
 

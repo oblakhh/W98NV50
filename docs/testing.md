@@ -954,8 +954,9 @@ the 24 generic ones after), `ChoosePixelFormat`'s picks for the games'
 requests, a context on each format whose bits are the descriptor's, the
 raster scenes on format 2, what `wglGetProcAddress` and `wglShareLists`
 reach. `swap`: four coloured quarters, `SwapBuffers`, the window's pixels
-on the screen read through GDI (also `swap:NAME`: first, covered, move,
-resize, front, interval, mode, gamma, dropped). `wgl` (or `wgl:NAME`, the
+on the screen read through GDI with the pointer moved out of the way (also
+`swap:NAME`: first, covered, move, resize, iconic, front, interval, mode,
+gamma, dropped). `wgl` (or `wgl:NAME`, the
 pointers taken under a dummy window's context, deleted before the calls):
 `strings` (both functions, the string's form, NULL for no DC, with a
 context, with none, after the last one went, `GL_EXTENSIONS` with
@@ -1659,6 +1660,7 @@ has a FAULT or an `[E]` line.
 | `gltest` | 7790 checks |
 | `gltest bpp=16` | 7788 checks |
 | `gltest` with `PalTextures` = 0 | 7541 checks |
+| `gltest swap` | 175 checks, 169 on the VESA fallback, which has no gamma ramp |
 | `gltest palspeed` | 22 checks, less than 4 ms more a frame |
 
 `ddtest` and `gammatest` can come out one line short: a line of the

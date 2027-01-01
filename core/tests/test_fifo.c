@@ -144,6 +144,13 @@ static void test_channel(void)
     CHECK_EQ((u64)(v & NV_PFIFO_CHAN_TABLE_RAMFC_ADDR__MASK) << NV_PFIFO_CHAN_TABLE_RAMFC_ADDR__SHR, ramfc);
     CHECK_EQ(v & NV_PFIFO_CHAN_TABLE_RAMFC_TARGET__MASK, NV_PFIFO_CHAN_TABLE_RAMFC_TARGET_VRAM);
 
+    /* "no channel" has a zeroed RAMFC of its own, not VRAM address 0 */
+    v = fake_reg(NV_PFIFO_CHAN_TABLE(NV50_CHAN_NONE));
+    CHECK(!(v & NV_PFIFO_CHAN_TABLE_ENABLE) && core.runl_mem.addr);
+    CHECK_EQ((u64)(v & NV_PFIFO_CHAN_TABLE_RAMFC_ADDR__MASK) << NV_PFIFO_CHAN_TABLE_RAMFC_ADDR__SHR,
+             core.runl_mem.addr + NV50_NONE_RAMFC);
+    for (v = 0; v < 0x100; v += 4) CHECK_EQ(vram32(core.runl_mem.addr + NV50_NONE_RAMFC + v), 0);
+
     /* run list: one entry, the chid (fifo/nv50.c nv50_runl_insert_chan) */
     CHECK_EQ(fake_reg(NV_PFIFO_CACHE1_PLAYLIST_LEN), 1);
     CHECK_EQ((u64)(fake_reg(NV_PFIFO_CACHE1_PLAYLIST) & NV_PFIFO_CACHE1_PLAYLIST_ADDRESS__MASK) << 12,
@@ -285,6 +292,8 @@ static void test_channel(void)
         CHECK_EQ(core.vm.engref_gr, 0);
         CHECK(nv50_chan_destroy(&core, out2.chan) == NV50_ERR_INVAL);
     }
+    /* the run lists since then left the RAMFC of "no channel" alone */
+    for (v = 0; v < 0x100; v += 4) CHECK_EQ(vram32(core.runl_mem.addr + NV50_NONE_RAMFC + v), 0);
     nv50_core_close(&core);
 }
 

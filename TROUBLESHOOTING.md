@@ -170,12 +170,6 @@ helped.
 Show the desktop on the other socket (the Output tab), and please send
 a report with the log.
 
-### OpenGL fails after a DOS box on the VESA fallback
-
-With `NativeDisplay=0`, an OpenGL program started after a full-screen
-DOS box may fail to start (seen in a virtual machine). The cause is
-not found yet. If you meet it, please send the log.
-
 ### A game does not run or looks wrong
 
 `GAMES.md` lists the tested games with the settings some of them need.

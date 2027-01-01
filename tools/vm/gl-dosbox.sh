@@ -22,6 +22,9 @@
 # capd) at each step into $OUT/gl-dosbox-LABEL.png: gl (gldemo before the
 # prompt), open, each switch, after (gldemo in front again); a capture
 # without a picture is reported, not judged.
+# On the VBE path (NativeDisplay=0) the VBIOS brings back 800x600 at most
+# after a DOS box (docs/hw/display.md "Mode sets"): run it on an 800x600
+# desktop with GLDOSBOX_WINDOW="300x200 at=300,250".
 . "$(dirname "$0")/vm.conf"
 cd "$REPO" || exit 1
 N=${1:-3}
@@ -42,7 +45,7 @@ shot() {    # shot LABEL: a capture with a picture, retried for 20 s
 }
 pgrep -f romguard.py >/dev/null || echo "gl-dosbox.sh: romguard.py is not running: the second Alt+Enter may fault (docs/environment.md 4.5)" | tee -a "$T"
 D0=$(wc -l < "$DEBUGCON"); S0=$(wc -l < "$SERIAL")
-GLRUN_NOWAIT=1 tools/vm/glrun.sh gldemo always interval=0 400x300 at=560,400 secs=$((40 + N * 24 + PIC * (8 + N * 4))) >/dev/null || { echo "gl-dosbox.sh: gldemo did not start"; exit 1; }
+GLRUN_NOWAIT=1 tools/vm/glrun.sh gldemo always interval=0 ${GLDOSBOX_WINDOW:-400x300 at=560,400} secs=$((40 + N * 24 + PIC * (8 + N * 4))) >/dev/null || { echo "gl-dosbox.sh: gldemo did not start"; exit 1; }
 sleep 4
 shot gl
 count() { tail -n +$(($1+1)) "$DEBUGCON" | grep -a -c "$2"; }

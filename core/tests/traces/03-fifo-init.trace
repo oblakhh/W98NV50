@@ -14,6 +14,10 @@ W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
 R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
 W0 000032f4 00003cdf # engine/fifo/nv50.c:243 nv50_runl_commit
 W0 000032ec 00000000 # engine/fifo/nv50.c:244 nv50_runl_commit
+W3 005df800 00000000 x64 # ours: fifo.c none_ramfc (channel 127 is no channel)
+W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
+R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
+W0 000027fc 0003cdf8 # ours: fifo.c none_ramfc (channel 127 is no channel)
 W0 00003200 00000001 # engine/fifo/nv50.c:359 nv50_fifo_init
 W0 00003250 00000001 # engine/fifo/nv50.c:360 nv50_fifo_init
 W0 00002500 00000001 # engine/fifo/nv50.c:361 nv50_fifo_init

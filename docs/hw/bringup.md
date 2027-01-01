@@ -141,6 +141,14 @@ included.
   INVALID_CMD** kills the channel (the fence wait returns with a hang
   dump). Both as in the simgpu model, both on the card (`stress`,
   2026-11-01).
+- **Channel 127 is no channel, and PFIFO reads its RAMFC** when it goes
+  on to a real one. With 0 in its table entry (0x2600 + 127·4) that is
+  VRAM address 0. When the VBIOS set the mode, the picture begins there:
+  OLD_CTX_MAP (0x2514) then read `00008080`, the desktop's teal, and the
+  first methods of many new channels answered `CACHE_ERROR - ch 127`
+  (`gltest swap` with `NativeDisplay=0`: 114 errors on 4 of 13 channels,
+  the same 4 each time, a GTX 260 in the VM, 2027-01-01). A zeroed RAMFC
+  of its own gives none.
 - nouveau's own kernel channel logs CACHE_ERRORs as nouveau unbinds
   (`docs/hw/basics.md`).
 
@@ -396,6 +404,7 @@ same channels.
 | VRAM types | `nvkm_mm` with type separation | untyped (type 0x01 only) | decision of 2026-11-10 (`docs/history.md`) |
 | compression tags | `nvkm_mm` over `rd32(0x100320) + 1` cells, tags per memory object, refcounted across mappings, typed by the caller's `comp` | a `vram_heap` of granularity 1 over the same cells. The kind decides the mode. One mapping per BO, the cell run checked at map time. Reading 0x100320 is the only new register access (trace 01) | simpler. `hal32/design.md` (compression), `docs/history/plans/fsaa-compression-plan.md` C1 |
 | TLB flush | `nv50_vmm_flush`: engines with an engine context only (GR via `g84_gr_tlb_flush`), BAR for the BAR VMs | GR as nouveau (only while a GR context exists). Also VM engine 5 (PFIFO) on every channel-VM change, and one GR flush when a GR context is created on a VM that changed while GR had none (`gr_tlb_stale`, gr.c `grctx_new`) | a freed VA reused for a new pushbuffer/IB ring/fence page was read through PFIFO's and GR's stale TLB entries in simgpu (`core/tests/sim` "VA reuse"). On the card the flushes suffice |
+| channel table entry 127 | 0 | the address of a zeroed RAMFC | VRAM address 0 is the picture under a VBE desktop ("PFIFO") |
 | FIFO/GR init | on first use | eagerly in `nv50_core_init` | one bring-up call |
 | PMC resets | every subdev with a reset mask (VP, BSP, CIPHER, MPEG too) | GR and FIFO only | we never use the others |
 | PBUS, PTIMER init | `nv50_bus_init`, `nv41_timer_init` | not ported | VBIOS state kept. No PBUS/PTIMER users |

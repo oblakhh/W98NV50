@@ -25,11 +25,6 @@ documents of `docs/hw/`, and the larger work is in
   sync polarities for one output only, which may be the cause. It is
   settled when the second output gets polarities the device takes, or
   when that is ruled out.
-- **OpenGL after a DOS box on the VESA fallback.** With `NativeDisplay=0`
-  a new OpenGL context can fail: the log shows `CACHE_ERROR - ch 127`, and
-  the first fence does not pass (the VM, 2026-12-03). The log lines also
-  come without a DOS box. The native path is fine. It is settled when
-  `gltest swap` and `tools/vm/gl-dosbox.sh` pass there.
 - **The Unreal Special Edition demo's fault at exit through Glide.** It
   ends in "illegal operation" after the game has closed, and the driver's
   log is clean. It is settled when the same exit has run in the VM or on

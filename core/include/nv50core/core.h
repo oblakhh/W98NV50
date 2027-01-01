@@ -35,6 +35,8 @@
 #include "os/os.h"
 
 #define NV50_MAX_CHANNELS   32      /* hardware allows 128; keep it small for the owner table */
+#define NV50_CHAN_NONE      127     /* PFIFO: no channel (fifo.c none_ramfc) */
+#define NV50_NONE_RAMFC     0x800u  /* its RAMFC in runl_mem */
 
 /* The one chipset the port is for, G92 (PMC_BOOT_0 bits 28:20): the gate
  * at the open (bar.c) and at the card check (gr.c). The generator knows 14
@@ -322,7 +324,7 @@ struct nv50_core {
                                  * kinds 0x40-0x43 / 0x60-0x63 get that mode with COMPRESS */
 
     /* fifo.c */
-    struct nv50_gpuobj runl_mem;
+    struct nv50_gpuobj runl_mem;        /* the run lists, at NV50_NONE_RAMFC the RAMFC of NV50_CHAN_NONE */
     u32 runl_offset;
     u32 runl_order[NV50_MAX_CHANNELS];
     u32 runl_n;
