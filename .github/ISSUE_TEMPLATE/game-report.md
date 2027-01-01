@@ -9,9 +9,8 @@ labels: game
 
 **3D stack** (DirectX version, OpenGL, DOS), if you know it:
 
-**Result**: works / glitchy / broken
-
-**What you saw** (a photo of the screen helps):
+**How it runs** (it starts, it can be played, what looks wrong. A photo
+of the screen helps):
 
 **Settings that mattered** (resolution, colour depth, FSAA, a game option):
 

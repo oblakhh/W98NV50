@@ -1176,6 +1176,12 @@ Measured in the reference VM at 59.95 Hz (`gltest swap:interval`, 32 and 16 bpp,
 30000. The tab's vsync on with interval 0 gives 59.95, off with interval
 1 above 30000. A 30 fps limit gives 29.97, 45 fps 44.98, 200 fps 199.3.
 
+**Tearing.** V-sync follows the primary screen. A second screen runs on
+its own clock and can show tearing. `gldemo`'s bar in full screen, recorded
+from the primary screen of the test PC with the capture card (the 8800 GT,
+2027-01-01): no torn frame in 844 with V-sync on, 140 torn of 211 with it
+off.
+
 **Why a copy and not a flip.** Flips need the back buffer inside the
 scanout window, which the HAL's flip chains own, and a way back to GDI's
 surface when the game loses the screen. Windowed GL needs the copy

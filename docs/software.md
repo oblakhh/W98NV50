@@ -3,7 +3,7 @@
 Here you find what each game, benchmark and sample program does on
 W98NV50: how it draws, what it asks of the driver, the driver changes it
 caused, its measured scores, and the bugs that are its own. The list of
-titles with their results is [GAMES.md](../GAMES.md). How to start and
+tested titles is [GAMES.md](../GAMES.md). How to start and
 steer each title in a test run is [tests/games.md](../tests/games.md),
 the SDK samples one by one are in
 [tests/sdk/README.md](../tests/sdk/README.md). How the DirectX runtime
@@ -381,8 +381,9 @@ GeForce GTS 250, 2026-12-18).
 ### Halo: Combat Evolved (1.0.10)
 
 A DirectX 9 game that draws with vs 1.1 and ps 1.1 to 1.4 here. It plays
-at 1024x768 with every setting up, 55 frames a second on average on the
-test PC (2026-12-29).
+at 1024x768 with every setting it offers up, 55 frames a second on
+average on the PC with the GeForce GTS 250 (2026-12-29). Its `-timedemo` gives 94
+on the one with the GeForce 8800 GT, particles off (2027-01-01).
 
 - **At start** it makes a render target texture of the screen's size.
   Without `D3DPTEXTURECAPS_NONPOW2CONDITIONAL` it stops with "video
@@ -394,6 +395,13 @@ test PC (2026-12-29).
   The card falls under NVIDIA's unknown ones, and a version below
   NVIDIA's 4.14.10.4467 brings workarounds for old drivers. It runs with
   the file as shipped.
+- **"Decals"** in its video settings is greyed out at "No" unless
+  RasterCaps has `D3DPRASTERCAPS_DEPTHBIAS` or `SLOPESCALEDEPTHBIAS`.
+  The DirectX 9 runtime takes both away from a driver of DirectX 8 level
+  (`docs/ddi/runtime.md` section 8). The game sets each of the two render
+  states only where its cap is there, by SetRenderState and never in a
+  state block. Its values, from `config.txt`: bias -0.000055 and slope
+  -2.0 for decals, -0.000005 and -2.0 for transparent ones.
 
 ### Homeworld demo
 
@@ -882,6 +890,10 @@ It uses no P8 textures.
   mission 14 at 1024x768 at most 0.3 % of the steps between 4x4 blocks,
   8 pixels apart, then reach half a level. With `BlendDither` 4, the
   plain dither, 1 to 8 % do (the GTS 250, 2027-01-01).
+- **The full game** draws right as well (mission 11, the 8800 GT,
+  2027-01-01). Its map is a change of resolution: 640x480x16 from
+  1024x768x16 in play, and back, each time with the desktop's mode in
+  between. Open and close it to see what shows between two modes.
 
 ### Unreal Special Edition demo
 
@@ -894,8 +906,12 @@ SGL, no Direct3D and no OpenGL. **Needs**: DirectDraw.
 - **Through Glide** with dgVoodoo 1.50 Beta2 (`GAMES.md` has the setup)
   it draws through one DX7 context at 1024x768x16 and looks right. The
   wrapper refuses forced antialiasing.
-- **Quitting it through Glide** ends in "illegal operation"
-  ([open-points.md](open-points.md)).
+- **It starts at 512x384**, which the driver does not offer. The wrapper
+  fails then, and the game stops with "Assertion failed: CacheItems!=NULL".
+- **Quitting it through Glide** ends in "illegal operation" in
+  KERNEL32.DLL. The wrapper's `grSstWinClose` sends a message to its
+  window, whose handler calls `grSstWinClose` again, until the stack is
+  full (23619 rounds on the stack, the VM). The driver is not in the chain.
 
 ### Unreal Tournament (GOTY)
 

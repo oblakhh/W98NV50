@@ -14,7 +14,7 @@ text.
 | --- | --- |
 | [README.md](../README.md) | what the driver is, what it needs, the supported cards, the short install |
 | [INSTALL.md](../INSTALL.md) | the install step by step, the BIOS settings, updating |
-| [GAMES.md](../GAMES.md) | the tested games with their results, and how to report a game |
+| [GAMES.md](../GAMES.md) | the tested games with notes, and how to report a game |
 | [SETTINGS.md](../SETTINGS.md) | every setting: the driver's tabs, `NVSET`, the switch files |
 | [TROUBLESHOOTING.md](../TROUBLESHOOTING.md) | the log, what to try when something fails, the known limits, removing the driver |
 | [RELEASE-NOTES.md](../RELEASE-NOTES.md) | what each release brought |

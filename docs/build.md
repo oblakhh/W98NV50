@@ -436,8 +436,9 @@ from every change that users notice.
    It sets the numbers in `core/include/nv50core/version.h` and in the
    INF's `DriverVer`, puts a new section on top of `RELEASE-NOTES.md` and
    the date behind the old one's heading. It commits nothing. The same
-   command changes your mind later: a version that is not released yet
-   gets its section renamed. `--dry-run` shows what it would do.
+   command raises a version that is not released yet and renames its
+   section, but it refuses one that is not higher. `--dry-run` shows
+   what it would do.
 
 `release.yaml` stops before the build when the version is released
 already, when the version's places do not agree

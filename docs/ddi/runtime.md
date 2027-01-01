@@ -807,6 +807,25 @@ DX8 interfaces:
   GetDriverInfo2 for D3DCAPS9 (type 16, 304 bytes) under version 902,
   and when the driver declines, for D3DCAPS8 and the DX8 format list
   under version 802 (2026-12-29).
+- **A DX8-level driver cannot offer a DirectX 9 cap.** d3d9.dll takes the
+  bits DirectX 8 does not know out of the caps of a driver that
+  answered D3DCAPS8. RasterCaps is cut to 0x00F7F19F (0x42B4D4), without
+  DEPTHBIAS and SLOPESCALEDEPTHBIAS: a HAL that returned 0x06326191 gave
+  the program 0x00326191. A driver that answers D3DCAPS9 keeps
+  0x0F77E191 (0x42B3B6), which has both. (d3d9.dll 4.09.00.0904: static
+  disassembly, and seen in the VM, 2027-01-01.)
+- **Render states that DirectX 8 does not know** (numbers from 172 on, so
+  SLOPESCALEDEPTHBIAS 175 and DEPTHBIAS 195): d3d9.dll has a limit for a
+  DX8-level driver (0x484B30: 172, or 174 with N-patches), but a plain
+  SetRenderState looks at it only for the states in the runtime's own
+  table (0x416C78), and these two are not in it (0x46623D to 0x4662E1).
+  They go out as DP2 RENDERSTATE tokens. On a pure device (0x46C38D), for
+  the device's defaults and when a state block is applied (0x47D54F) the
+  limit holds, and the driver does not see them. So a value that a state
+  block takes back stays in the driver, and a SetRenderState of 0 after it
+  does not go out either: the runtime has the 0 already. (Static
+  disassembly of 4.09.00.0904, and seen in the VM but for the pure device,
+  2027-01-01.)
 - A managed volume texture made, locked, drawn and changed through
   IDirect3DDevice9 needs nothing DX8 does not (2026-12-29).
 - Max Payne 2 v1.01 runs with its vertex and pixel shaders on the

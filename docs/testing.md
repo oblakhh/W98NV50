@@ -1509,7 +1509,7 @@ Alt-Enter (640x480x16), windowed the desktop.
 
 ### 4.2 Games
 
-`GAMES.md` lists every title with its result, `tests/games.md` how to
+`GAMES.md` lists every tested title, `tests/games.md` how to
 handle each in a test run, and `docs/software.md` what each game does and
 needs. Games live on the games disk (E:), CD images go in through `VM_CD` or `hmp change`
 (data tracks only). Per-game handling learnt in the VM (options files,

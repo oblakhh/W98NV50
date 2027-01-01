@@ -124,8 +124,8 @@ card".
 Tested with 3DMark2000 and 3DMark2001 SE, Quake 2, Quake III Arena,
 Return to Castle Wolfenstein, Unreal Tournament, Max Payne 1 and 2,
 Deus Ex, the Serious Sam demos, Doom, Duke Nukem 3D and many more.
-[GAMES.md](GAMES.md) lists every tested game with its result and tells
-you how to report one that is not on the list.
+[GAMES.md](GAMES.md) lists every tested game with what we know about
+it, and tells you how to report one that is not on the list.
 
 ## Installing
 

@@ -194,6 +194,14 @@ and the evidence, is in its section of `docs/software.md`.
   `lastBackground` (put `ClientPrefs.cs` back). IL-2 rewrites `conf.ini`
   (`StencilBits`, `SamplingRate`: put it back), Soldier of Fortune II
   saves `save\auto_<map>.sof2` at each level's start (delete a new one).
+- **Halo** (1.0.10) runs with its `config.txt` as shipped: put the
+  original back before a run if it was changed, since its rules by card
+  and driver version bring workarounds. It plays at 1024x768 with every
+  setting it offers up ("Decals" stays at "No"). Three things to look at: the start (without textures in
+  the size of the screen it stops there with "video driver is known to
+  have serious issues"), gunfire on a wall (its dynamic lights), and an
+  enemy's energy shield when it is hit. What each of them needs of the
+  driver is in `docs/software.md` "Halo: Combat Evolved (1.0.10)".
 - **Duke Nukem 3D** needs a PIF with a fixed DPMI memory size (16384 KB
   or more instead of "Auto").
 - **The OpenGL demos** live on the reference VM's C:, installed from a
