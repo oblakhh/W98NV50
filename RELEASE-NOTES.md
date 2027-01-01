@@ -33,6 +33,10 @@ To update from 0.14.1, follow `INSTALL.md` section 7.
   fault. We know it from a test program, not from a game.
 - **OpenGL works after a DOS box on the VESA fallback**
   (`NativeDisplay=0`). A new OpenGL program could fail there.
+- **`INSTALL.BAT` updates the driver from the DOS prompt.** In earlier
+  kits it said "files copied" there and copied nothing. If you updated
+  that way, you may still run an older version. The GeForce tab shows
+  which one it is.
 
 ## W98NV50 0.14.1 (2026-12-31)
 
