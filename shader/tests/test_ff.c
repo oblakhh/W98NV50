@@ -26,6 +26,7 @@
 #include "interp/interp.h"
 #include "frontend/keys.h"
 #include "frontend/ffconst.h"
+#include "frontend/dither.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -804,6 +805,17 @@ static void ref_ps(const struct scene *sc, const struct pin *in, float out[4])
         n[0] = n[2] = s->rt_dither == FFPS_DITHER_444 ? 15.0f : 31.0f;
         n[1] = s->rt_dither == FFPS_DITHER_565 ? 63.0f : n[0];
         for (k = 0; k < 3; k++) sh[k] = 256.0f / (n[k] + 1.0f);
+        if (s->rt_dblend == FFPS_DBLEND_SRCALPHA) {
+            /* a blended draw: the source factor is the program's and the
+             * dither comes on the product (dither.c, dither.h) */
+            double a = sat(out[3]), t = a * 255.0 / DBLEND_WHOLE, kk;
+            if (t > 1.0) t = 1.0;
+            for (k = 0; k < 3; k++) {
+                double c = sat(out[k]);
+                kk = sh[k] * m - DBLEND_ROUND + DBLEND_TIE - 255.0 * c * DBLEND_CUT((double)sh[k], n[k]);
+                out[k] = sat((float)(c * a + t * kk / 255.0));
+            }
+        } else
         for (k = 0; k < 3; k++) out[k] = sat((sh[k] * floorf(out[k] * n[k] + m) + (sh[k] - 1.0f) * 0.5f) / 255.0f);
     }
     if (s->a2c_width) {
@@ -2096,6 +2108,194 @@ static void test_dither(void)
         }
 }
 
+/*
+ * The dither of a blended draw (ffps_key.dblend, frontend/dither.c): the
+ * program's output against ref_ps's formula, then what the card makes of
+ * it with ONE, INVSRCALPHA. db_store is the card's rule as dither.h has
+ * it: the source cut to 12 bits and rounded to 8, the sum rounded to 8,
+ * the top bits kept. The card reads the stored level back with its bits
+ * repeated. What is asked below holds for q / n too (rep 0).
+ * In levels of the channel, over a background dithered itself:
+ *
+ *   alpha 0    changes no level, whatever the colour and the place
+ *   alpha 1    is the ideal dither at 99 % of the values or more
+ *   any alpha  each 4x4 block is within 0.4 + 0.9 d of the exact blend,
+ *              d the distance of the layer from the result (0..1): the
+ *              program does not know what it is drawn over
+ *   a step     of 1/100 in alpha moves the block by no more than the
+ *              exact blend does plus 0.35 (5 bits) or 0.5 (6) between
+ *              colours of 10 to 140, and 0.5 or 0.6 elsewhere
+ */
+struct dbprog {
+    struct scene sc;
+    struct progs p;
+};
+
+static int db_build(struct dbprog *b, u32 mode, u32 fog)
+{
+    struct sh_diag d;
+    u8 order[8];
+    memset(&b->p, 0, sizeof b->p);
+    basic_scene(&b->sc);
+    b->sc.s.lighting = 0;
+    b->sc.s.dither_enable = 1;
+    b->sc.s.rt_dither = mode;
+    b->sc.s.rt_dblend = FFPS_DBLEND_SRCALPHA;
+    if (fog) { b->sc.s.fog_enable = 1; set4(b->sc.fog_color, 0.3f, 0.6f, 0.9f, 1); }
+    ff_build_keys(&b->sc.s, NULL, &b->p.pk, order);
+    fill_consts(&b->sc, order, 0);
+    CHECK(b->p.pk.dither == mode && b->p.pk.dblend == FFPS_DBLEND_SRCALPHA, "blend form %u: key %u %u", (unsigned)mode,
+          b->p.pk.dither, b->p.pk.dblend);
+    if (sh_build_ffps(&b->p.pk, &b->p.ps, &d)) { CHECK(0, "blend form %u: ffps: %s", (unsigned)mode, d.msg); return 0; }
+    b->p.have_ps = 1;
+    return 1;
+}
+
+/* the program's output at the 16 places for one colour (0..1) and alpha */
+static void db_run(struct dbprog *b, float c, float a, float out[16][4])
+{
+    u32 i;
+    for (i = 0; i < 16; i++) {
+        struct pin in;
+        memset(&in, 0, sizeof in);
+        set4(in.diffuse, c, c, c, a);
+        set4(in.pos, (float)(i & 3) + 0.5f, (float)(i >> 2) + 0.5f, 0.5f, 1.0f);
+        if (run_ps(&b->sc, &b->p, &in, out[i])) CHECK(0, "blend form: ps run");
+        checks++;
+        if (out[i][3] != a) { fails++; printf("FAIL blend form: alpha %.5f left as %.5f\n", (double)a, (double)out[i][3]); }
+    }
+}
+
+static double db_back(u32 q, u32 bits, int rep)
+{
+    return rep ? (double)((q << (8 - bits)) | (q >> (2 * bits - 8))) : q * 255.0 / ((1u << bits) - 1u);
+}
+
+/* src: what the program writes (0..1), back: the stored level times its factor (0..255) */
+static u32 db_store(double src, double back, u32 bits)
+{
+    double v = floor(floor(src * DBLEND_SRC) * 255.0 / DBLEND_SRC + DBLEND_ROUND);
+    v = floor(v + back + DBLEND_ROUND);
+    return (u32)(v < 0 ? 0 : v > 255 ? 255 : v) >> (8 - bits);
+}
+
+static const int db_bayer[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
+
+static u32 db_ideal(double v8, u32 bits, u32 i)     /* a colour (0..255) the plain dither writes */
+{
+    return (u32)floor(v8 * ((1u << bits) - 1u) / 255.0 + (db_bayer[i] + 0.5) / 16.0);
+}
+
+/* a layer's output over background b (0..255): the block's mean level */
+static double db_mean(float out[16][4], double a, double b, u32 ch, u32 bits, int rep)
+{
+    u32 i, sum = 0;
+    for (i = 0; i < 16; i++) sum += db_store(out[i][ch], db_back(db_ideal(b, bits, i), bits, rep) * (1.0 - a), bits);
+    return sum / 16.0;
+}
+
+static void test_dblend(void)
+{
+    static const float cols[][4] = {
+        { 0.5f, 0.5f, 0.5f, 0.3f }, { 0.1f, 0.2f, 0.3f, 1.0f }, { 1.0f, 1.0f, 1.0f, 0.01f }, { 0.0f, 0.0f, 0.0f, 0.5f },
+        { 10.0f / 31.0f, 21.0f / 63.0f, 7.0f / 15.0f, 0.02f }, { 0.9f, 0.4f, 0.7f, 0.0f }
+    };
+    static float out[16][4];
+    u32 mode, fog, ci, i, c, a, ch, q;
+    for (mode = FFPS_DITHER_565; mode <= FFPS_DITHER_444; mode++)
+        for (fog = 0; fog < 2; fog++) {
+            struct dbprog b;
+            if (!db_build(&b, mode, fog)) continue;
+            for (ci = 0; ci < NV_ARRAY_SIZE(cols); ci++)
+                for (i = 0; i < 64; i++) {
+                    struct pin in;
+                    float o[4], r[4];
+                    memset(&in, 0, sizeof in);
+                    memcpy(in.diffuse, cols[ci], 16);
+                    in.fog = 0.75f;
+                    set4(in.pos, (float)(i & 7) + 0.5f, (float)(i >> 3) + 0.5f, 0.5f, 1.0f);
+                    if (run_ps(&b.sc, &b.p, &in, o)) { CHECK(0, "blend form: ps run"); continue; }
+                    ref_ps(&b.sc, &in, r);
+                    checks++;
+                    if (!close4(o, r, 1e-5f)) {
+                        fails++;
+                        printf("FAIL blend form %u, fog %u, colour %u, pixel (%u, %u): ref " V4 " got " V4 "\n", (unsigned)mode,
+                               (unsigned)fog, (unsigned)ci, (unsigned)(i & 7), (unsigned)(i >> 3), A4(r), A4(o));
+                    }
+                }
+            unbuild(&b.p);
+        }
+    /* what the card makes of it: red is the 5-bit channel, green the 6-bit one */
+    {
+        static const struct { int c0, c1, cs, b0, b1, bs; double jump[2]; const char *what; } set[] = {
+            { 10, 140, 13, 10, 140, 13, { 0.35, 0.5 }, "10..140 over 10..140" },
+            { 250, 255, 5, 10, 70, 10, { 0.5, 0.6 }, "white over dark" },
+            { 0, 20, 10, 170, 250, 20, { 0.5, 0.6 }, "dark over bright" },
+            { 0, 255, 15, 0, 255, 15, { 0.5, 0.6 }, "any over any" }
+        };
+        struct dbprog b;
+        u32 changed[2] = { 0, 0 }, off[2] = { 0, 0 }, k;
+        double margin[2] = { -9, -9 };
+        if (!db_build(&b, FFPS_DITHER_565, 0)) return;
+        for (c = 0; c < 256; c++)
+            for (a = 0; a < 64; a++) {
+                float al = (float)(a * 255 / 63) / 255.0f;
+                db_run(&b, (float)c / 255.0f, al, out);
+                for (ch = 0; ch < 2; ch++) {
+                    u32 bits = 5 + ch, n = (1u << bits) - 1, rep;
+                    if (a == 0)
+                        for (rep = 0; rep < 2; rep++)
+                            for (q = 0; q <= n; q++)
+                                for (i = 0; i < 16; i++)
+                                    changed[ch] += db_store(out[i][ch], db_back(q, bits, (int)rep), bits) != q;
+                    if (a == 63)
+                        for (i = 0; i < 16; i++) off[ch] += db_store(out[i][ch], 0.0, bits) != db_ideal(c, bits, i);
+                    for (rep = 0; rep < 2; rep++)
+                        for (q = 0; q < 256; q += 51) {
+                            double v = q * (1.0 - al) + c * (double)al, e, dist = fabs(c - v) / 255.0;
+                            e = fabs(db_mean(out, al, q, ch, bits, (int)rep) - v * n / 255.0) - 0.9 * dist;
+                            if (e > margin[ch]) margin[ch] = e;
+                        }
+                }
+            }
+        for (ch = 0; ch < 2; ch++) {
+            CHECK(!changed[ch], "blend form, %u bits: alpha 0 changes %u levels", (unsigned)(5 + ch), (unsigned)changed[ch]);
+            CHECK(off[ch] * 100 <= 4096, "blend form, %u bits: alpha 1 is off the ideal dither at %u of 4096 values",
+                  (unsigned)(5 + ch), (unsigned)off[ch]);
+            CHECK(margin[ch] <= 0.4, "blend form, %u bits: a block %.3f of a level beyond 0.9 d from the exact blend",
+                  (unsigned)(5 + ch), margin[ch]);
+            printf("  dither of a blended draw, %u bits: alpha 1 off the ideal at %u of 4096, blocks within %.2f + 0.9 d\n",
+                   (unsigned)(5 + ch), (unsigned)off[ch], margin[ch]);
+        }
+        for (k = 0; k < NV_ARRAY_SIZE(set); k++) {
+            double worst[2] = { 0, 0 };
+            int cc, bb;
+            for (cc = set[k].c0; cc <= set[k].c1; cc += set[k].cs) {
+                static float run[41][16][4];
+                for (a = 0; a < 41; a++) db_run(&b, (float)cc / 255.0f, (float)a / 100.0f, run[a]);
+                for (bb = set[k].b0; bb <= set[k].b1; bb += set[k].bs)
+                    for (ch = 0; ch < 2; ch++)
+                        for (q = 0; q < 2; q++) {
+                            double last = 0, lastv = 0;
+                            for (a = 0; a < 41; a++) {
+                                double al = a / 100.0, m = db_mean(run[a], al, bb, ch, 5 + ch, (int)q);
+                                double v = (bb * (1.0 - al) + cc * al) * ((1u << (5 + ch)) - 1u) / 255.0, j;
+                                if (a && (j = fabs(m - last) - fabs(v - lastv)) > worst[ch]) worst[ch] = j;
+                                last = m;
+                                lastv = v;
+                            }
+                        }
+            }
+            for (ch = 0; ch < 2; ch++)
+                CHECK(worst[ch] <= set[k].jump[ch], "blend form, %u bits, %s: a jump of %.3f of a level at a step of 1/100 in alpha",
+                      (unsigned)(5 + ch), set[k].what, worst[ch]);
+            printf("  dither of a blended draw, %s: largest jump %.2f of a level on 5 bits, %.2f on 6\n", set[k].what, worst[0],
+                   worst[1]);
+        }
+        unbuild(&b.p);
+    }
+}
+
 /* Transparency antialiasing's sharpened alpha (frontend/a2c.c, core/msaa.h
  * nv50_taa_sharp_*; docs/history/plans/transparency-aa-plan.md TA5b): the key's
  * a2c fields from the state, then every 8-bit alpha of the diffuse colour
@@ -2147,7 +2347,7 @@ static void test_a2c(void)
                         memset(&p, 0, sizeof p);
                         ff_build_keys(&sc.s, NULL, &p.pk, order);
                         fill_consts(&sc, order, 0);
-                        CHECK(p.pk.a2c == widths[w] && p.pk.a2c_ref == refs[r] && !p.pk.pad, "%s: key %u %u", what,
+                        CHECK(p.pk.a2c == widths[w] && p.pk.a2c_ref == refs[r] && !p.pk.dblend, "%s: key %u %u", what,
                               p.pk.a2c, p.pk.a2c_ref);
                         if (sh_build_ffps(&p.pk, &p.ps, &dg)) { CHECK(0, "%s: ffps: %s", what, dg.msg); continue; }
                         p.have_ps = 1;
@@ -2182,7 +2382,7 @@ static void test_a2c(void)
         sc.s.a2c_ref = 128;                 /* read only with a width */
         ff_build_keys(&sc.s, NULL, &k1, order);
         checks++;
-        if (memcmp(&k0, &k1, sizeof k0) || k0.a2c || k0.a2c_ref || k0.pad) {
+        if (memcmp(&k0, &k1, sizeof k0) || k0.a2c || k0.a2c_ref || k0.dblend) {
             fails++;
             printf("FAIL a2c width 0: the key changed\n");
         }
@@ -3579,6 +3779,7 @@ static int ff_run_all(const char *name)
     test_gl_texgen();
     test_fog_behind_vs();
     test_dither();
+    test_dblend();
     test_a2c();
     test_colorkey();
     test_texgen_xform();

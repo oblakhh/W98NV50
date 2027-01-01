@@ -84,6 +84,10 @@ texld r1, t1.xyz
 mul r0, r0, c0
 mad r0, r1, c1, r0
 
+=== ps_diffuse
+ps_1_1
+mov r0, v0
+
 === ps_mod
 ps_1_1
 tex t0

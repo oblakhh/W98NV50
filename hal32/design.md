@@ -2077,6 +2077,24 @@ colour". DITHERENABLE stays a raster-only state (a new key is a new program, whi
 marks the constants itself). Logged once: `3D: DITHERENABLE into a 16-bpp
 target: the pixel programs dither`.
 
+**Blended draws.** With SRCALPHA, INVSRCALPHA and BLENDOP ADD the program
+multiplies by the alpha and carries the dither through the blend, and
+the card gets ONE for the colour's source factor (`d3d/dblend.h`, the
+formula in `shader/frontend/design.md` section 5). The alpha's factors stay
+the game's, and so do those that transparency antialiasing decides by.
+
+- **Program and factor change together.** A program of one form under the
+  factor of the other draws a wrong picture. `prepare()` asks
+  `dblend_form()` before it picks the programs and keeps the answer in
+  `ff.rt_dblend`. The pixel key, `sh_parse_opts.ps_dblend` and `emit_rs()`
+  all read it there, and a new answer marks `D3DDIRTY_RS`.
+- **The switch** `BlendDither` 4 keeps the plain dither (README.md, "Registry
+  switches").
+- **Tests**: `test_dblend` (the table), `d3dtest dither` and `d3d8test`'s
+  `blend dither:` lines (the layers, and draws that change the form every
+  time), `d3dtest fsaa` (the layers at 4x).
+- Logged once: `3D: a blended draw with DITHERENABLE into a 16-bpp target`.
+
 ### Colour keying
 
 D3DRENDERSTATE_COLORKEYENABLE (DX5-7): with the state on and a source

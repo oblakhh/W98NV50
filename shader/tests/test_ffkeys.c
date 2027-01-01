@@ -62,7 +62,7 @@ static void test_layout(void)
     static const struct field ps[] = {
         FIELD(ffps_key, version), FIELD(ffps_key, nstages), FIELD(ffps_key, specular_add), FIELD(ffps_key, fog),
         FIELD(ffps_key, fog_pos), FIELD(ffps_key, dither), FIELD(ffps_key, ckey), FIELD(ffps_key, fog_abs),
-        FIELD(ffps_key, flat), FIELD(ffps_key, a2c), FIELD(ffps_key, a2c_ref), FIELD(ffps_key, pad),
+        FIELD(ffps_key, flat), FIELD(ffps_key, a2c), FIELD(ffps_key, a2c_ref), FIELD(ffps_key, dblend),
         FIELD(ffps_key, st)
     };
     check_layout("ffvs_key", vs, NV_ARRAY_SIZE(vs), sizeof(struct ffvs_key));
@@ -510,7 +510,11 @@ static void test_bad_keys(void)
     CHECK(sh_build_ffps(NULL, &m, &d) == SH_ERR_ARG, "NULL key accepted");
     pk.st[0].tex = 0; pk.dither = FFPS_DITHER_444 + 1;
     CHECK(sh_build_ffps(&pk, &m, &d) == SH_ERR_ARG, "bad dither accepted");
-    pk.dither = 0; pk.ckey = 1;
+    pk.dither = FFPS_DITHER_565; pk.dblend = FFPS_DBLEND_SRCALPHA + 1;
+    CHECK(sh_build_ffps(&pk, &m, &d) == SH_ERR_ARG, "bad dblend accepted");
+    pk.dither = 0; pk.dblend = FFPS_DBLEND_SRCALPHA;
+    CHECK(sh_build_ffps(&pk, &m, &d) == SH_ERR_ARG, "dblend without dither accepted");
+    pk.dblend = 0; pk.ckey = 1;
     CHECK(sh_build_ffps(&pk, &m, &d) == SH_ERR_ARG, "colour key without a stage-0 texture accepted");
     pk.st[0].tex = IR_TEX_2D; pk.ckey = 2;
     CHECK(sh_build_ffps(&pk, &m, &d) == SH_ERR_ARG, "bad ckey accepted");
@@ -1080,6 +1084,48 @@ static void test_dither(void)
     if (a.code) sh_program_free(&a);
 }
 
+/* the dither of a blended draw (ffps_key.dblend): in the key only beside a
+ * dither, and its programs are others than the plain dither's, which stay
+ * what they were (test_d3d_digest) */
+static void test_dblend(void)
+{
+    struct ff_d3d_state s;
+    struct ffps_key pk, p0;
+    struct sh_program a, b;
+    struct sh_diag d;
+    u32 mode;
+    base(&s);
+    ff_build_keys(&s, NULL, &p0, NULL);
+    s.rt_dblend = FFPS_DBLEND_SRCALPHA;
+    s.rt_dither = FFPS_DITHER_565;
+    ff_build_keys(&s, NULL, &pk, NULL);
+    CHECK(!memcmp(&pk, &p0, sizeof pk), "a blend form without DITHERENABLE: key changed");
+    s.rt_dither = FFPS_DITHER_NONE;
+    ff_state_set_rs(&s, FF_D3DRS_DITHERENABLE, 1);
+    ff_build_keys(&s, NULL, &pk, NULL);
+    CHECK(!memcmp(&pk, &p0, sizeof pk), "a blend form on a 32-bpp target: key changed");
+    for (mode = FFPS_DITHER_565; mode <= FFPS_DITHER_444; mode++) {
+        s.rt_dither = mode;
+        s.rt_dblend = FFPS_DBLEND_NONE;
+        ff_build_keys(&s, NULL, &p0, NULL);
+        s.rt_dblend = FFPS_DBLEND_SRCALPHA;
+        ff_build_keys(&s, NULL, &pk, NULL);
+        CHECK(pk.dither == mode && pk.dblend == FFPS_DBLEND_SRCALPHA && !p0.dblend, "dither %u: key has dither %u, form %u",
+              (unsigned)mode, (unsigned)pk.dither, (unsigned)pk.dblend);
+        if (sh_compile_ffps(&p0, &a, &d) != SH_OK) { CHECK(0, "dithered program %u: %s", (unsigned)mode, d.msg); continue; }
+        if (sh_compile_ffps(&pk, &b, &d) != SH_OK) { CHECK(0, "blend form %u: %s", (unsigned)mode, d.msg); continue; }
+        if (mode == FFPS_DITHER_565)
+            printf("  dither of a blended draw: %u instructions (%u gprs), the plain one %u (%u)\n", (unsigned)b.nv50.instructions,
+                   (unsigned)b.gpr_count, (unsigned)a.nv50.instructions, (unsigned)a.gpr_count);
+        CHECK(a.code_words != b.code_words || memcmp(a.code, b.code, a.code_words * 4), "the blend form changed nothing");
+        sh_program_free(&a);
+        sh_program_free(&b);
+    }
+    s.rt_dblend = FFPS_DBLEND_SRCALPHA + 1;
+    ff_build_keys(&s, NULL, &pk, NULL);
+    CHECK(!pk.dblend, "an unknown blend form reached the key");
+}
+
 /* D3DRS_SHADEMODE FLAT: the pixel key's `flat`; the program's colour
  * inputs are then flat inputs, which the backend places after the others
  * and counts out of FP_INTERPOLANT_CTRL's non-flat count and out of
@@ -1486,6 +1532,7 @@ int main(void)
     test_gl_vertex_texgen();
     test_gl_point();
     test_dither();
+    test_dblend();
     test_flat();
     test_colorkey();
     test_compile_api();

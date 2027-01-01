@@ -42,7 +42,8 @@
  * cnd, lrp, texbem, texreg2ar, texm3x2tex, texkill, phase/texld/_x8,
  * texdepth, projected tex, texm3x3tex into a cube, a cube's face edges
  * under WRAP sampled LINEAR, Q8W8V8U8, fog after a shader) and state
- * blocks holding shaders and their constants. Beside them: textures
+ * blocks holding shaders and their constants, and the dither of a blended
+ * draw behind a ps 1.1 (blend_dither_tests). Beside them: textures
  * released while the card still draws with them. The shaders are assembled
  * at build time from shaders.asm (tools/gen/d3dasm -h). Scenes known to
  * fail today print "FAIL(known: why)" and are counted apart.
@@ -3143,6 +3144,178 @@ static void shader_tests(void)
     if (g_egrad) IDirect3DTexture8_Release(g_egrad);
 }
 
+/* ------------------------------------------------- the dither of a blend
+ * SRCALPHA, INVSRCALPHA with DITHERENABLE into an R5G6B5 target: the pixel
+ * program multiplies by the alpha and carries the dither (hal32/design.md
+ * section 24), here behind a ps 1.1 shader. d3dtest dither has the same
+ * layers through the fixed function and the limits' reasons. Dark layers
+ * over dark, 64 bands of alpha 0 to 0.3, 4 x 4 pixels each: the mean of a
+ * block within 0.4 + 0.9 d of the exact blend, neighbours no more than 0.5
+ * beyond it. The fixed function draws the same picture. Then shader draws
+ * between fixed-function ones, blended and not, every kind after every
+ * other: each as in a picture of its kind alone. BlendDither 4 in the
+ * registry (the old way): the layers are only printed. */
+#define DT_W 256
+#define DT_H 64
+#define DT_KINDS 5
+static IDirect3DSurface8 *dt_rt;
+static WORD dt_img[DT_KINDS + 1][DT_W * DT_H];
+
+static void dt_quad(int x, int y, int w, int h, DWORD c)
+{
+    TLV v[4];
+    rect_strip(v, x, y, x + w, y + h, c);
+    IDirect3DDevice8_DrawPrimitiveUP(g_dev, D3DPT_TRIANGLESTRIP, 2, v, sizeof(TLV));
+}
+
+static DWORD dt_grey(DWORD c, DWORD a) { return a << 24 | c << 16 | c << 8 | c; }
+static DWORD dt_alpha(DWORD band) { return (77 * band + 31) / 63; }
+static DWORD dt_color(DWORD k) { return 20 + 40 * k; }
+
+static void dt_state(BOOL blend, DWORD src, DWORD dst, DWORD ps)
+{
+    IDirect3DDevice8_SetRenderState(g_dev, D3DRS_ALPHABLENDENABLE, blend);
+    IDirect3DDevice8_SetRenderState(g_dev, D3DRS_SRCBLEND, src);
+    IDirect3DDevice8_SetRenderState(g_dev, D3DRS_DESTBLEND, dst);
+    IDirect3DDevice8_SetPixelShader(g_dev, ps);
+}
+
+/* row r of 16: colour r / 4 over background r % 4 */
+static void dt_layers(DWORD ps)
+{
+    int r, x;
+    dt_state(FALSE, D3DBLEND_ONE, D3DBLEND_ZERO, 0);
+    for (r = 0; r < 16; r++) dt_quad(0, 4 * r, DT_W, 4, dt_grey(dt_color((DWORD)r % 4), 255));
+    dt_state(TRUE, D3DBLEND_SRCALPHA, D3DBLEND_INVSRCALPHA, ps);
+    for (r = 0; r < 16; r++)
+        for (x = 0; x < 64; x++) dt_quad(4 * x, 4 * r, 4, 4, dt_grey(dt_color((DWORD)r / 4), dt_alpha((DWORD)x)));
+}
+
+static int dt_kind(int k) { return (k & 1) ? k / 2 % DT_KINDS : k / 2 / DT_KINDS; }
+
+/* draws of one kind, or all (DT_KINDS): 50, in cells of 8 x 8 */
+static void dt_mixed(int only, DWORD ps)
+{
+    static const struct { BYTE blend, src, dst, ps; } st[DT_KINDS] = {
+        { TRUE, D3DBLEND_SRCALPHA, D3DBLEND_INVSRCALPHA, FALSE }, { TRUE, D3DBLEND_SRCALPHA, D3DBLEND_INVSRCALPHA, TRUE },
+        { FALSE, D3DBLEND_ONE, D3DBLEND_ZERO, FALSE }, { FALSE, D3DBLEND_ONE, D3DBLEND_ZERO, TRUE },
+        { TRUE, D3DBLEND_ONE, D3DBLEND_ONE, TRUE } };
+    int k, j;
+    dt_state(FALSE, D3DBLEND_ONE, D3DBLEND_ZERO, 0);
+    for (k = 0; k < 64; k++) dt_quad(4 * k, 0, 4, DT_H, dt_grey((DWORD)(4 * k + 2), 255));
+    for (k = 0; k < 2 * DT_KINDS * DT_KINDS; k++) {
+        j = dt_kind(k);
+        if (only != DT_KINDS && only != j) continue;
+        dt_state(st[j].blend, st[j].src, st[j].dst, st[j].ps ? ps : 0);
+        dt_quad(k % 10 * 8, k / 10 * 8, 8, 8, (DWORD)(64 + 3 * k) << 24 | (DWORD)(30 + 4 * k) << 16 | (DWORD)(200 - 3 * k) << 8 |
+                (DWORD)(90 + k));
+    }
+}
+
+/* one picture: the layers with ps, or dt_mixed(only) */
+static BOOL dt_draw(BOOL layers, int only, DWORD ps, WORD *img)
+{
+    D3DLOCKED_RECT lr;
+    int x, y;
+    IDirect3DDevice8_Clear(g_dev, 0, NULL, D3DCLEAR_TARGET, 0, 1.0f, 0);
+    if (!begin()) return FALSE;
+    base_state();
+    IDirect3DDevice8_SetRenderState(g_dev, D3DRS_DITHERENABLE, TRUE);
+    IDirect3DDevice8_SetVertexShader(g_dev, TLV_FVF);
+    if (layers) dt_layers(ps);
+    else dt_mixed(only, ps);
+    dt_state(FALSE, D3DBLEND_ONE, D3DBLEND_ZERO, 0);
+    IDirect3DDevice8_SetRenderState(g_dev, D3DRS_DITHERENABLE, FALSE);
+    end();
+    if (FAILED(IDirect3DSurface8_LockRect(dt_rt, &lr, NULL, D3DLOCK_READONLY))) return FALSE;
+    for (y = 0; y < DT_H; y++)
+        for (x = 0; x < DT_W; x++) img[y * DT_W + x] = ((const WORD *)((const BYTE *)lr.pBits + y * lr.Pitch))[x];
+    IDirect3DSurface8_UnlockRect(dt_rt);
+    return TRUE;
+}
+
+static BOOL dt_old_way(void)
+{
+    HKEY k;
+    DWORD v = 0, type = 0, n = sizeof v;
+    if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "Software\\W98NV50\\nv50", 0, KEY_READ, &k) != ERROR_SUCCESS) return FALSE;
+    if (RegQueryValueExA(k, "BlendDither", NULL, &type, (BYTE *)&v, &n) != ERROR_SUCCESS || type != REG_DWORD) v = 0;
+    RegCloseKey(k);
+    return v == 4;
+}
+
+static void dt_judge(const WORD *img)
+{
+    float over = 0.0f, jump = 0.0f;
+    int r, x, i, ch;
+    DWORD o, j;
+    for (r = 0; r < 16; r++)
+        for (ch = 0; ch < 2; ch++) {    /* red, 5 bits, and green, 6 */
+            float last = 0.0f, lastv = 0.0f, top = ch ? 63.0f : 31.0f;
+            for (x = 0; x < 64; x++) {
+                float al = (float)dt_alpha((DWORD)x) / 255.0f, c = (float)dt_color((DWORD)r / 4), d, m, v, e;
+                DWORD t = 0;
+                v = (float)dt_color((DWORD)r % 4) * (1.0f - al) + c * al;
+                d = (c > v ? c - v : v - c) / 255.0f;
+                v = v * top / 255.0f;
+                for (i = 0; i < 16; i++) {
+                    DWORD p = img[(4 * r + i / 4) * DT_W + 4 * x + (i & 3)];
+                    t += ch ? p >> 5 & 63 : p >> 11;
+                }
+                m = (float)t / 16.0f;
+                e = (m > v ? m - v : v - m) - 0.9f * d;
+                if (e > over) over = e;
+                e = (m > last ? m - last : last - m) - (v > lastv ? v - lastv : lastv - v);
+                if (x && e > jump) jump = e;
+                last = m;
+                lastv = v;
+            }
+        }
+    o = (DWORD)(over * 1000.0f + 0.5f);
+    j = (DWORD)(jump * 1000.0f + 0.5f);
+    if (dt_old_way()) say("info: blend dither: ps_1_1, BlendDither 4 (not judged): largest jump %lu/1000 of a level", j);
+    else check(over <= 0.4f && jump <= 0.5f, "blend dither: ps_1_1 layers into R5G6B5: largest jump %lu/1000 of a level, %lu/1000 "
+               "beyond 0.9 d from the exact blend", j, o);
+}
+
+static void blend_dither_tests(void)
+{
+    DWORD ps;
+    HRESULT hr;
+    int k, x, y, bad = 0, first = 0;
+    hr = IDirect3DDevice8_CreateRenderTarget(g_dev, DT_W, DT_H, D3DFMT_R5G6B5, D3DMULTISAMPLE_NONE, TRUE, &dt_rt);
+    if (FAILED(hr)) {
+        say("SKIP blend dither: the runtime gives no R5G6B5 render target on this desktop (%08lx)", hr);
+        return;
+    }
+    ps = make_ps(ps_diffuse, "ps_1_1 mov r0, v0");
+    hr = IDirect3DDevice8_SetRenderTarget(g_dev, dt_rt, NULL);
+    check(SUCCEEDED(hr), "blend dither: SetRenderTarget R5G6B5 (%08lx)", hr);
+    if (ps && SUCCEEDED(hr)) {
+        if (dt_draw(TRUE, 0, ps, dt_img[0]) && dt_draw(TRUE, 0, 0, dt_img[1])) {
+            dt_judge(dt_img[0]);
+            for (k = 0; k < DT_W * DT_H; k++) bad += dt_img[0][k] != dt_img[1][k];
+            check(!bad, "blend dither: the fixed function draws the shader's picture (%d pixels differ)", bad);
+        } else {
+            check(FALSE, "blend dither: the layers drawn and read back");
+        }
+        for (k = 0; k <= DT_KINDS && dt_draw(FALSE, k, ps, dt_img[k]); k++) ;
+        check(k > DT_KINDS, "blend dither: the mixed draws drawn and read back");
+        if (k > DT_KINDS) {
+            for (bad = 0, k = 0; k < 2 * DT_KINDS * DT_KINDS; k++)
+                for (y = k / 10 * 8; y < k / 10 * 8 + 8; y++)
+                    for (x = k % 10 * 8; x < k % 10 * 8 + 8; x++)
+                        if (dt_img[DT_KINDS][y * DT_W + x] != dt_img[dt_kind(k)][y * DT_W + x] && !bad++) first = k;
+            check(!bad, "blend dither: 50 draws, a shader's and the fixed function's, blended and not, in turn: each as with its "
+                  "kind alone (%d of 3200 pixels not, the first in draw %d of kind %d)", bad, first, dt_kind(first));
+        }
+    }
+    IDirect3DDevice8_SetRenderTarget(g_dev, g_rt, g_z);
+    drop_ps(ps);
+    IDirect3DSurface8_Release(dt_rt);
+    dt_rt = NULL;
+}
+
 /* ------------------------------------------------------------ points
  * Point size and point sprites (phase 6; CLAUDE.md rule 1: these scenes
  * back MaxPointSize and D3DFVFCAPS_PSIZE). D3D draws a point of size s at
@@ -5218,6 +5391,7 @@ static void tests(void)
     volume_tests();
     aniso_tests();
     shader_tests();
+    blend_dither_tests();
     point_tests();
 out:
     if (g_z) IDirect3DSurface8_Release(g_z);

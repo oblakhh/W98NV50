@@ -875,6 +875,13 @@ It uses no P8 textures.
   ([hal32/design.md](../hal32/design.md) 24, "Table fog without a
   projection").
 - **As a test**: the demo's mission is foggy from its first window on.
+- **Its clouds are blended layers** over the sky: A4R4G4B4 textures with
+  SRCALPHA, INVSRCALPHA and DITHERENABLE, into a 16-bit target. The
+  driver carries the dither through that blend
+  ([hal32/design.md](../hal32/design.md) 24, "Dither"). In the sky of
+  mission 14 at 1024x768 at most 0.3 % of the steps between 4x4 blocks,
+  8 pixels apart, then reach half a level. With `BlendDither` 4, the
+  plain dither, 1 to 8 % do (the GTS 250, 2027-01-01).
 
 ### Unreal Special Edition demo
 

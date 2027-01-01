@@ -271,6 +271,7 @@ static void build_ps(const struct ff_d3d_state *s, struct ffps_key *k)
     k->fog = (u8)ff_fog_mode(s);
     k->fog_pos = (u8)(k->fog >= FFPS_FOG_LINEAR && !s->vs_is_ff);
     k->dither = (u8)ff_dither_mode(s);
+    k->dblend = (u8)ff_dblend_mode(s);
     k->flat = (u8)ff_flat_mode(s);
     /* transparency antialiasing's sharpened alpha (a2c.c), as the caller decided */
     if (s->a2c_width) {
@@ -288,6 +289,12 @@ u32 ff_dither_mode(const struct ff_d3d_state *s)
 {
     if (!s->dither_enable || s->rt_dither > FFPS_DITHER_444) return FFPS_DITHER_NONE;
     return s->rt_dither;
+}
+
+u32 ff_dblend_mode(const struct ff_d3d_state *s)
+{
+    if (ff_dither_mode(s) == FFPS_DITHER_NONE || s->rt_dblend > FFPS_DBLEND_SRCALPHA) return FFPS_DBLEND_NONE;
+    return s->rt_dblend;
 }
 
 /* The fog stage of the pixel program (fixed-function or an application's

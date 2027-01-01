@@ -97,11 +97,16 @@ struct sh_parse_opts {
      * dither of +-(M + 0.5) / 16 - 0.5 steps of the target's channel
      * (frontend/dither.c), from the fragment position input; NONE adds
      * nothing (32-bpp targets, DITHERENABLE off).
+     *
+     * ps_dblend (enum sh_ps_dblend), with ps_dither only: the draw is
+     * blended, and r0.rgb leaves multiplied by the source factor with the
+     * dither on the product. The caller sends the card the factor ONE.
      */
     u32   ps_fog;
     u32   vs_clip_mask;
     u32   vs_psize_clamp;
     u32   ps_dither;
+    u32   ps_dblend;
     /*
      * ps_flat: nonzero: D3DRS_SHADEMODE FLAT: a pixel shader's colour
      * inputs (v0, v1; COLOR0 and COLOR1) are flat inputs, the provoking
@@ -171,6 +176,11 @@ enum sh_ps_dither {           /* same numbering as keys.h enum ffps_dither: the 
     SH_PS_DITHER_565,          /* R5G6B5 */
     SH_PS_DITHER_555,          /* X1R5G5B5 / A1R5G5B5 */
     SH_PS_DITHER_444           /* A4R4G4B4 */
+};
+
+enum sh_ps_dblend {           /* same numbering as keys.h enum ffps_dblend */
+    SH_PS_DBLEND_NONE = 0,     /* the colour itself is dithered */
+    SH_PS_DBLEND_SRCALPHA      /* SRCALPHA, INVSRCALPHA: the program multiplies by its alpha */
 };
 
 void sh_parse_opts_init(struct sh_parse_opts *o);

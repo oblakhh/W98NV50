@@ -92,6 +92,17 @@ void d3d_read_ps_debug(void)
     d3d_ps_debug = v;
 }
 
+/*
+ * BlendDither 4 (hal32/README.md "Registry switches"): this context's
+ * blended draws into a 16-bit target dither as before 0.14.2, the colour
+ * alone and not the blend (d3d/dblend.h)
+ */
+static void read_blend_dither(D3DCTX *c)
+{
+    c->plain_dither = hal_reg_dword("BlendDither") == 4;
+    if (c->plain_dither) hal_log("BlendDither 4: context %lu dithers the colour of a blended draw, not the blend", c->id);
+}
+
 DWORD d3d_taa_variant;
 
 void d3d_read_taa_variant(void)
@@ -236,6 +247,7 @@ static DWORD ContextCreate32_body(LPD3DHAL_CONTEXTCREATEDATA d)
                     ? d3d_surface(ctxs[i].ddlcl, ctxs[i].z_handle) : z;
     d3d_ctx_init(&ctxs[i]);
     hal_settings(TRUE);                 /* the driver's settings as they are now (logged when new) */
+    read_blend_dither(&ctxs[i]);
     d3d_read_ps_debug();
     d3d_read_taa_variant();
     hal_lock_settings();                /* LockHoldMs and the other lock switches (vxd.c) */

@@ -22,6 +22,8 @@ To update from 0.14.1, follow `INSTALL.md` section 7.
   dropped a frame now and then, in Direct3D and more often in OpenGL.
 - **No leftovers of the old picture** flash up when a game changes the
   resolution, as Thief II does for its books.
+- **Softer clouds in 16-bit Direct3D games.** See-through layers, such
+  as the clouds of Thief II, fade in much finer steps than before.
 - **Games with very many textures start in Direct3D.** The Slave Zero
   demo ended at its start, since the driver took no more than 4096
   pictures at once.

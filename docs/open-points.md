@@ -29,6 +29,15 @@ documents of `docs/hw/`, and the larger work is in
   ends in "illegal operation" after the game has closed, and the driver's
   log is clean. It is settled when the same exit has run in the VM or on
   another driver.
+- **Glows brighten their dark edges in 16-bit games.** A layer a game adds
+  to the picture (ONE, ONE) should change nothing where it is black. With
+  the dither on it lifts the brighter background by one level, 20 to 30
+  of 31 in red and blue and 48 to 62 of 63 in green, so the layer's
+  rectangle can show faintly (`docs/hw/3d.md` "ROP: writing colour"). No
+  game has been looked at for it. It is settled when the additive blends
+  have a form of the dither of their own, as SRCALPHA, INVSRCALPHA has
+  (`hal32/d3d/dblend.h`), and the line "a dithered black layer with ONE,
+  ONE" of `d3dtest dither` shows zeros alone.
 
 ## Checks
 

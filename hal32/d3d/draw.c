@@ -16,6 +16,7 @@
  * and its defs are copied.
  */
 #include "d3d/d3d.h"
+#include "d3d/dblend.h"
 #include "d3d/idx.h"
 #include "d3d/vtx.h"
 #include "d3d/zbias.h"
@@ -113,7 +114,8 @@ void d3d_ctx_init(D3DCTX *c)
  * them as before (2026-11-09: every state did, and every draw pushed whole
  * constant sets). DITHERENABLE is key state since 2026-11-10 (the pixel
  * key's dither) but reads no constant: a new key is a new program, which
- * marks the constants itself (prepare). COLORKEYENABLE likewise (the
+ * marks the constants itself (prepare). The blend states likewise under
+ * a dither (dblend.h), and COLORKEYENABLE (the
  * key's ckey; prepare marks the constants when the key's range changes). */
 #define RS_COLORKEYBLENDENABLE 144      /* d3dtypes.h D3DRENDERSTATE_COLORKEYBLENDENABLE (DX7 only) */
 
@@ -226,7 +228,7 @@ typedef struct {
 static PROG progs[PCACHE_PLACES];
 static struct pcache pc;                /* the places of progs[] and their code (pcache.h) */
 static DWORD draw_clock;                /* pc.clock when prepare() began its lookups */
-static DWORD n_dropped, n_compiled, n_ulog, cache_epoch, n_unbound, n_ps_seen, n_pslog, n_dither_log, n_ckey_log;
+static DWORD n_dropped, n_compiled, n_ulog, cache_epoch, n_unbound, n_ps_seen, n_pslog, n_dither_log, n_dblend_log, n_ckey_log;
 
 /* The rasterizer's point state (Mesa nv50_state.c rasterizer create,
  * nv50_shader_state.c nv50_sprite_coords_validate); point_state() */
@@ -1073,7 +1075,7 @@ static void emit_rs(D3DCTX *c)
     m1(NV50_3D_BLEND_ENABLE(0), c->rs[D3DRS_ALPHABLENDENABLE] != 0);
     pb_begin(p, S3D, NV50_3D_BLEND_EQUATION_RGB, 5);
     pb_push(p, gl_blendop(c->rs[D3DRS_BLENDOP]));
-    pb_push(p, gl_blend(src, FALSE));
+    pb_push(p, gl_blend(dblend_src(c->ff.rt_dblend, src), FALSE));  /* ONE where the program multiplies (dblend.h) */
     pb_push(p, gl_blend(dst, FALSE));
     pb_push(p, gl_blendop(c->rs[D3DRS_BLENDOP]));
     pb_push(p, gl_blend(src, TRUE));
@@ -1400,8 +1402,10 @@ static PROG *user_prog(D3DCTX *c, DWORD stage)
          * ff.vs_is_ff / vs_writes_* before compiling the pixel shader);
          * its constants go to the aux c-space (ps_constants) */
         k.o.ps_fog = ff_fog_mode(&c->ff);
-        /* and the 16-bpp dither after it (prepare() sets ff.rt_dither) */
+        /* and the 16-bpp dither after it (prepare() sets ff.rt_dither
+         * and ff.rt_dblend) */
         k.o.ps_dither = ff_dither_mode(&c->ff);
+        k.o.ps_dblend = ff_dblend_mode(&c->ff);
         /* D3DRS_SHADEMODE FLAT: v0 and v1 as flat inputs, as the
          * fixed-function pixel key's `flat` (keys.h) */
         k.o.ps_flat = ff_flat_mode(&c->ff);
@@ -1533,6 +1537,24 @@ static u32 rt_dither(const SURFREC *rt)
     }
 }
 
+/* The dither of a blended draw goes through the blend (dblend.h): the form
+ * for this draw's state, asked before the programs are picked. It is the
+ * one source of the program's form and of the factor emit_rs sends, so a
+ * new form marks the render states, whatever state brought it */
+static void dither_blend(D3DCTX *c)
+{
+    DWORD src, dst, form;
+    blend_factors(c, &src, &dst);
+    form = c->plain_dither ? FFPS_DBLEND_NONE
+         : dblend_form(ff_dither_mode(&c->ff), c->rs[D3DRS_ALPHABLENDENABLE], c->rs[D3DRS_BLENDOP], src, dst);
+    if (form == c->ff.rt_dblend) return;
+    c->ff.rt_dblend = form;
+    c->dirty |= D3DDIRTY_RS;
+    if (!n_dblend_log++)
+        hal_log("3D: a blended draw with DITHERENABLE into a 16-bpp target: the dither goes through the blend (factors %lu, "
+                "%lu)", src, dst);
+}
+
 static BOOL prepare(D3DCTX *c, BOOL points)
 {
     struct ffvs_key vk;
@@ -1583,6 +1605,7 @@ static BOOL prepare(D3DCTX *c, BOOL points)
     if (c->ff.rt_dither && c->ff.dither_enable && !n_dither_log++)
         hal_log("3D: DITHERENABLE into a %lu-bpp target: the pixel programs dither (4x4 ordered, mode %lu)", rt->bpp,
                 (DWORD)c->ff.rt_dither);
+    dither_blend(c);
     /* phase 6: the application's shaders. A vertex shader only with its
      * own declaration's layout (a DX7 token's FVF vertices in the same
      * call use the fixed-function one) */

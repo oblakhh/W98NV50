@@ -160,6 +160,7 @@ Constant-only state never enters a key.
 | `fog`, `fog_pos` | `D3DRS_FOGENABLE`, `FOGTABLEMODE`, VS kind and outputs (`ff_fog_mode`) | table modes win (depth from `FOG0` with the FF VS; `fog_pos` = depth from the fragment position behind an application VS); else FACTOR (FF VS, VS writing oFog, or a VS writing neither oFog nor oD1: `FOG0` reads 0 = fully fogged, W: Wine d3d8 `fog_with_shader_test`) or SPECALPHA (VS writing oD1 but not oFog, Wine's rule) |
 | `fog_abs` | OpenGL only: `ff_fog_distance` with `EYE_PLANE_ABSOLUTE` (GL's default) | 0 for Direct3D; only with a table mode from `FOG0` (not `fog_pos`) |
 | `dither` | `D3DRS_DITHERENABLE` and the render target's format (`rt_dither`, draw time; `ff_dither_mode`) | 0 unless DITHERENABLE is on and the target is 16 bpp (the classes 565, 555 and 444; the HAL renders every 16-bpp target as B5G6R5, so only 565 reaches it); 32-bpp targets never dither (as NVIDIA's drivers of the time: their dither only applied below 8 bits a channel) |
+| `dblend` | the draw's blend state (`rt_dblend`, draw time; `ff_dblend_mode`): the form of the dither for a blended draw, `FFPS_DBLEND_SRCALPHA` for SRCALPHA, INVSRCALPHA | 0 without `dither`. Whoever sets it sends the card the source factor ONE (`hal32/d3d/dblend.h`). OpenGL leaves it 0 |
 | `flat` | `D3DRS_SHADEMODE` = FLAT (`shade_mode`; `ff_flat_mode`); gl/ sets it from glShadeModel | COLOR0 and COLOR1 become flat inputs (`IR_IOF_FLAT`: the provoking vertex's values). Not SHADE_MODEL FLAT alone: it holds c / w of that vertex, and the perspective read gives c w_pixel / w_vertex (docs/hw/3d.md, 2026-11-17). Behind an application pixel shader: `sh_parse_opts.ps_flat` |
 | `ckey` | `D3DRS_COLORKEYENABLE` (DX5-7) and a source colour key on stage 0's texture (`tex_ckey`, draw time) | 1 only with both, stage 0 enabled and textured; then `st[0].tex` is set even if no argument reads the texture |
 
@@ -378,11 +379,36 @@ keeps its top bits, not exactly at the half-way points (docs/hw/3d.md;
 rounding maps back to q with 1.5 or more eighths of a step of margin;
 alpha untouched. The NV50 has no dither switch
 (rnndb, Mesa), so this is the pixel program's job; it runs before
-blending, not after it as a hardware dither would (a blended draw
-dithers its source colour). Cost: 51 NV50 instructions more for the
+blending, not after it as a hardware dither would. Cost: 51 NV50 instructions more for the
 default stage-0 program (16 -> 67), only in programs with the key set;
 the programs of 32-bpp targets are byte for byte the ones without it
 (3000 random keys compared).
+
+**The dither of a blended draw** (`dblend`, `sh_parse_opts.ps_dblend`).
+The card would multiply a dithered colour by the layer's alpha. What is
+left of the dither then crosses no level, and a soft cloud steps by whole
+levels. So for SRCALPHA, INVSRCALPHA the program multiplies by the alpha
+itself, adds the dither to the product, and the card takes the source
+factor ONE. With c and a saturated, D = (M + 0.5)/16:
+
+    t     = min(1, 255 a / 8)
+    k     = s D - 0.5 + 0.02 - 255 c (1 - s n / 255)
+    c_out = sat(c a + t k / 255)
+
+- t takes the dither away where the layer fades out: alpha 0 changes no
+  pixel. Alpha 1 is the plain dither, except at 12 (5 bits) and 18
+  (6 bits) of 4096 values on a rounding edge.
+- The last term of k moves the card's steps (every s) to the levels
+  (every 255/n). It takes the layer's own colour for the result, since
+  the program does not know what it is drawn over. So a layer far from
+  its background comes out too weak, by up to 0.9 of a level. It is an
+  even offset and no step.
+- The largest jump at an alpha step of 1/100 is 0.46 of a level on 5
+  bits and 0.56 on 6, where the plain form gives 0.9 (`test_ff`). In the
+  layers of `d3dtest dither` the GTS 250 gives 0.26 and 0.40.
+- The numbers that are the card's stand in `dither.h`, with the rule they
+  follow (`docs/hw/3d.md` "ROP: writing colour").
+- Cost: 61 NV50 instructions for the default stage-0 program (16 -> 77).
 
 **Sharpened alpha** (`a2c`, `a2c_ref`, last, after the dither; `a2c.c`;
 the epilogue behind a ps 1.x shader `sh_parse_opts.ps_a2c`, `ps_a2c_ref`):
@@ -512,9 +538,12 @@ since table fog behind a vertex shader (`fog_pos`) and the clip planes
   dropped it), so it would need per-triangle coordinate fixes on the CPU
   or in a geometry program; Wine does not do it either.
 * **Dither before blending**: `D3DRS_DITHERENABLE` into a 16-bpp target
-  is the key's `dither` (section 5), applied to the program's colour, so
-  a blended draw's result is the blend of a dithered source with the
-  undithered destination (hardware dithers the blend's result).
+  is the key's `dither` (section 5), applied to the program's colour.
+  For SRCALPHA, INVSRCALPHA it goes through the blend (`dblend`). With
+  any other factors, with another BLENDOP and in OpenGL a blended draw's
+  result is the blend of a dithered source with the undithered
+  destination (hardware dithers the blend's result). Of many thin layers
+  each is still rounded to 16 bits.
 * **`D3DRENDERSTATE_COLORKEYBLENDENABLE`** is not generated (section 6,
   decision 13); the HAL logs it.
 * **Pre-DX7 behaviour**: DX6-and-older lighting (different attenuation)
@@ -565,7 +594,9 @@ it, the fog coordinate through 0), OpenGL's depth compare
 (432 cases: each depth mode with `GL_LEQUAL`, `GL_GEQUAL` and none,
 nearest and linear, projected or not, on unit 0 and behind a colour
 texture on unit 1), the 16-bpp dither (every pixel of 8x8 at both centre
-conventions, and a 256-value gradient as the ROP rounds it), the colour
+conventions, and a 256-value gradient as the ROP rounds it, and a blended
+draw's form with every colour at 64 alphas as the card blends and stores
+it), the colour
 key (every 5/6-bit value of R5G6B5 and every 8-bit value of a channel of
 A8R8G8B8 against the key and its neighbours, with and without alpha in
 the format, a key range, a key on a texture no argument reads), Quake 3 lightmap, DX7 BumpEarth, cube-map reflection, an

@@ -95,7 +95,10 @@
  * one with a TRIANGLE after its EXIT, and table fog by w, against the
  * computed picture.
  * Dither (`d3dtest dither`): DITHERENABLE into R5G6B5 against the
- * 4x4 Bayer pattern and the exact average, and into X8R8G8B8 unchanged.
+ * 4x4 Bayer pattern and the exact average, and into X8R8G8B8 unchanged,
+ * then blended layers the same way (dither_blend_tests).
+ * With this argument alone also what the card writes for a blended value
+ * into R5G6B5 (blend_rule_tests).
  *
  * Entries (`d3dtest entries`): the calls that could reach the HAL entries
  * no game calls (GetInfo, SetRenderTarget and the clears of the DX7, DX6,
@@ -6015,6 +6018,621 @@ static void dither_tests(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
     check(!changed, "dither: X8R8G8B8: the same image with and without DITHERENABLE (%lu pixels differ)", changed);
 }
 
+/* ------------------------------------------- the blend in a 16-bit target */
+
+/*
+ * What the card writes for a blended value into R5G6B5 (`d3dtest dither`
+ * alone). The background is 64 columns, each one level of every channel,
+ * drawn with its bits repeated. Over it a layer a row, one constant
+ * colour and alpha:
+ *
+ *   1. ONE, ONE, black, DITHERENABLE on: what an additive layer does that
+ *      should do nothing. The pixel program writes the middle of level 0,
+ *      3.5 of 255 on 5 bits and 1.5 on 6.
+ *   2. SRCALPHA, INVSRCALPHA: 16 colours at 16 alphas.
+ *   3. ONE, ONE: 256 colours.
+ *   4. ONE, INVSRCALPHA with colours that are no multiples of 1/255
+ *      (diffuse x TEXTUREFACTOR): does a source keep its fraction?
+ *
+ * DITHERENABLE is off in 2 to 4. Every pixel is compared with the rules
+ * of bl_rule: how the card reads a stored level q of n back (its bits
+ * repeated, or q / n) and how it stores the sum. The first is the card's
+ * (docs/hw/3d.md "ROP: writing colour"): the source cut to 12 bits and
+ * rounded to 8, the sum rounded to 8 bits, its top bits kept.
+ * Pixels whose sum lies within 0.03 of a rounding edge count apart. When
+ * neither of the first two rules fits, the levels are printed, a
+ * character each (0-9 A-Z a-z + -), for a look on the host.
+ *
+ * Then one soft layer, 11 colours over 11 backgrounds at alpha 0 to 0.4:
+ * into R5G6B5 with DITHERENABLE, and into X8R8G8B8 with one dither at the
+ * end. The mean of each 4x4 block against the exact blend, in levels: only
+ * printed. With BlendDither 4 the first is the blend of a dithered colour.
+ */
+#define BL_W 64
+#define BL_H 256
+#define BL_SW 164                       /* 41 alphas */
+#define BL_SH 484                       /* 11 x 11 pairs */
+#define BL_RULES 12
+enum { BL_BLACK, BL_ALPHA, BL_ADD, BL_FRACTION, BL_SOFT };
+static const char *const bl_name[4] = { "ONE, ONE, black, dithered", "SRCALPHA, INVSRCALPHA", "ONE, ONE",
+                                        "ONE, INVSRCALPHA, colours between the 8-bit steps" };
+static const char *const bl_rule_name[BL_RULES] = {
+    "bits repeated, the source cut to 12 bits and rounded to 8", "q / n, the source cut to 12 bits and rounded to 8",
+    "bits repeated, only the sum rounded to 8 bits", "q / n, only the sum rounded to 8 bits",
+    "bits repeated, the source rounded to 8 bits first", "q / n, the source rounded to 8 bits first",
+    "bits repeated, each product rounded to 8 bits", "q / n, each product rounded to 8 bits",
+    "bits repeated, cut to 8 bits, top bits", "q / n, cut to 8 bits, top bits",
+    "bits repeated, the nearest level", "q / n, the nearest level" };
+static int bl_mode;
+static DWORD bl_img[BL_SW * BL_SH];
+
+/* row y's layer: colour and source factor (0..255, 0..1), alpha (0..255) and TEXTUREFACTOR */
+static void bl_layer(DWORD y, DWORD *c, DWORD *a, DWORD *f)
+{
+    static const BYTE col[16] = { 0, 255, 7, 8, 16, 33, 40, 60, 77, 100, 128, 150, 170, 200, 222, 240 };
+    static const BYTE alp[16] = { 0, 1, 3, 8, 13, 26, 38, 51, 64, 77, 96, 128, 160, 200, 254, 255 };
+    *f = 255;
+    *a = 255;
+    *c = y;
+    if (bl_mode == BL_BLACK) *c = 0;
+    if (bl_mode == BL_ALPHA || bl_mode == BL_FRACTION) {
+        *c = col[y / 16];
+        *a = alp[y % 16];
+    }
+    if (bl_mode == BL_FRACTION) *f = 129 + y * 53 % 126;
+}
+
+static DWORD grey(DWORD c, DWORD a) { return a << 24 | c << 16 | c << 8 | c; }
+
+static void bl_quad(LPDIRECT3DDEVICE7 d, DWORD x, DWORD y, DWORD w, DWORD h, DWORD c)
+{
+    rect(d, (float)x - 0.5f, (float)y - 0.5f, (float)(x + w) - 0.5f, (float)(y + h) - 0.5f, 0.5f, c);
+}
+
+static void scene_blend_rule(LPDIRECT3DDEVICE7 d)
+{
+    DWORD x, y, c, a, f;
+    base_state(d);
+    if (bl_mode == BL_SOFT) {
+        IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_DITHERENABLE, TRUE);
+        for (y = 0; y < 121; y++) bl_quad(d, 0, 4 * y, BL_SW, 4, grey(10 + 13 * (y / 11), 255));
+        IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_SRCBLEND, D3DBLEND_SRCALPHA);
+        IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_DESTBLEND, D3DBLEND_INVSRCALPHA);
+        IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ALPHABLENDENABLE, TRUE);
+        for (y = 0; y < 121; y++)
+            for (x = 0; x < 41; x++) bl_quad(d, 4 * x, 4 * y, 4, 4, grey(10 + 13 * (y % 11), (255 * x + 50) / 100));
+    } else {
+        for (x = 0; x < BL_W; x++) {
+            DWORD r = x & 31, b = 31 - r;
+            bl_quad(d, x, 0, 1, BL_H, 0xFF000000 | (r << 3 | r >> 2) << 16 | (x << 2 | x >> 4) << 8 | (b << 3 | b >> 2));
+        }
+        IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_DITHERENABLE, bl_mode == BL_BLACK);
+        IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_SRCBLEND, bl_mode == BL_ALPHA ? D3DBLEND_SRCALPHA : D3DBLEND_ONE);
+        IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_DESTBLEND,
+                                        bl_mode == BL_ALPHA || bl_mode == BL_FRACTION ? D3DBLEND_INVSRCALPHA : D3DBLEND_ONE);
+        IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ALPHABLENDENABLE, TRUE);
+        if (bl_mode == BL_FRACTION) {
+            IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_COLOROP, D3DTOP_MODULATE);
+            IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_COLORARG2, D3DTA_TFACTOR);
+        }
+        for (y = 0; y < BL_H; y++) {
+            bl_layer(y, &c, &a, &f);
+            if (bl_mode == BL_FRACTION) IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_TEXTUREFACTOR, grey(f, 255));
+            bl_quad(d, 0, y, BL_W, 1, grey(c, a));
+        }
+    }
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ALPHABLENDENABLE, FALSE);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_DITHERENABLE, FALSE);
+}
+
+static BOOL bl_draw(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d, const DDPIXELFORMAT *pf, DWORD bpp, DWORD w, DWORD h)
+{
+    LPDIRECTDRAWSURFACE7 s;
+    DDSURFACEDESC2 sd;
+    DWORD x, y;
+    BOOL ok = FALSE;
+    if (!render(dd, d3d, &IID_IDirect3DHALDevice, DDSCAPS_VIDEOMEMORY, pf, w, h, scene_blend_rule, &s)) return FALSE;
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    if (SUCCEEDED(IDirectDrawSurface7_Lock(s, NULL, &sd, DDLOCK_WAIT | DDLOCK_READONLY, NULL))) {
+        for (y = 0; y < h; y++)
+            for (x = 0; x < w; x++) bl_img[y * w + x] = pixel(&sd, bpp, x, y);
+        IDirectDrawSurface7_Unlock(s, NULL);
+        ok = TRUE;
+    }
+    IDirectDrawSurface7_Release(s);
+    return ok;
+}
+
+static float bl_round(float v) { return (float)(int)(v + 0.5f); }
+
+/* the level rule `k` stores for colour src (0..255) times sf over level
+ * q times df, and how far the sum is from where the level changes */
+static DWORD bl_rule(DWORD k, float src, float sf, float df, DWORD q, DWORD bits, float *edge)
+{
+    DWORD n = (1u << bits) - 1, drop = 8 - bits, r;
+    float back = (k & 1) ? (float)q * 255.0f / (float)n : (float)(q << drop | q >> (2 * bits - 8)), v, s = (float)(1u << drop), e;
+    if (k >> 1 == 0) src = bl_round((float)(int)(src * (4096.0f / 255.0f)) * (255.0f / 4096.0f));
+    if (k >> 1 == 2) src = bl_round(src);
+    v = k >> 1 == 3 ? bl_round(src * sf) + bl_round(back * df) : src * sf + back * df;
+    if (v > 255.0f) v = 255.0f;
+    if (k >> 1 == 5) { v = v * (float)n / 255.0f + 0.5f; s = 1.0f; r = (DWORD)v; }
+    else {
+        if (k >> 1 != 4) v += 0.5f;
+        r = (DWORD)v >> drop;
+    }
+    e = v / s;
+    e = (e - (float)(int)(e + 0.5f)) * s;
+    *edge = e < 0.0f ? -e : e;
+    return r > n ? n : r;
+}
+
+static const DWORD bl_shift[3] = { 11, 5, 0 }, bl_bits[3] = { 5, 6, 5 };
+static DWORD bl_level(DWORD p, DWORD ch) { return p >> bl_shift[ch] & ((1u << bl_bits[ch]) - 1); }
+static DWORD bl_back(DWORD x, DWORD ch) { return ch == 1 ? x : ch ? 31 - (x & 31) : x & 31; }
+
+static void bl_levels(void)             /* every row's red and green levels */
+{
+    static const char dig[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz+-";
+    DWORD x, y, c, a, f;
+    for (y = 0; y < BL_H; y++) {
+        char r[33], g[65];
+        for (x = 0; x < 64; x++) {
+            if (x < 32) r[x] = dig[bl_level(bl_img[y * BL_W + x], 0)];
+            g[x] = dig[bl_level(bl_img[y * BL_W + x], 1)];
+        }
+        r[32] = g[64] = 0;
+        bl_layer(y, &c, &a, &f);
+        say("  levels %d: colour %lu x %lu, alpha %lu: red %s green %s", bl_mode, c, f, a, r, g);
+    }
+}
+
+/* returns which of the two read-backs fits bl_mode's picture, -1 neither */
+static int bl_judge(void)
+{
+    DWORD x, y, ch, k, c, a, f, off[BL_RULES], edge[BL_RULES], up = 0, down = 0;
+    int fit;
+    ZeroMemory(off, sizeof off);
+    ZeroMemory(edge, sizeof edge);
+    for (y = 0; y < BL_H; y++) {
+        bl_layer(y, &c, &a, &f);
+        for (x = 0; x < BL_W; x++)
+            for (ch = 0; ch < 3; ch++) {
+                DWORD got = bl_level(bl_img[y * BL_W + x], ch), q = bl_back(x, ch);
+                float src = (float)c * (float)f / 255.0f, al = (float)a / 255.0f, e;
+                if (bl_mode == BL_BLACK) src = ch == 1 ? 1.5f : 3.5f;
+                for (k = 0; k < BL_RULES; k++) {
+                    DWORD want = bl_rule(k, src, bl_mode == BL_ALPHA ? al : 1.0f,
+                                         bl_mode == BL_ALPHA || bl_mode == BL_FRACTION ? 1.0f - al : 1.0f, q, bl_bits[ch], &e);
+                    if (got == want) continue;
+                    if (e <= 0.03f) edge[k]++;
+                    else off[k]++;
+                    if (!k && e <= 0.03f) { if (got > want) up++; else down++; }
+                }
+            }
+    }
+    for (k = 0; k < BL_RULES; k++)
+        say("  %s: %s: %lu of %lu off, %lu more within 0.03 of an edge", bl_name[bl_mode], bl_rule_name[k], off[k],
+            BL_W * BL_H * 3ul, edge[k]);
+    fit = off[0] && off[1] ? -1 : off[1] < off[0] || (off[1] == off[0] && edge[1] < edge[0]);
+    check(fit >= 0, "blend: R5G6B5, %s: the source cut to 12 bits and rounded to 8, the sum rounded to 8 and its top bits kept, a "
+          "stored level read back as %s",
+          bl_name[bl_mode], fit < 0 ? "neither of the two" : off[0] == off[1] && edge[0] == edge[1] ? "either of the two"
+          : fit ? "q / n" : "its bits repeated");
+    say("  at the edges, by the first rule: %lu one level up, %lu one level down", up, down);
+    if (fit < 0) bl_levels();
+    return fit;
+}
+
+static DWORD milli(float v) { return (DWORD)(v * 1000.0f + 0.5f); }
+
+/* one soft layer: channel ch of bl_img, 32 bits dithered here */
+static void bl_soft(const char *what, DWORD bpp, DWORD ch)
+{
+    DWORD n = (1u << bl_bits[ch]) - 1, x, y, i, cnt = 0;
+    float worst = 0.0f, sum = 0.0f, jump = 0.0f;
+    for (y = 0; y < 121; y++) {
+        float last = 0.0f, lastv = 0.0f;
+        for (x = 0; x < 41; x++) {
+            DWORD t = 0;
+            float al = (float)((255 * x + 50) / 100) / 255.0f, m, v, e, j;
+            for (i = 0; i < 16; i++) {
+                DWORD p = bl_img[(4 * y + i / 4) * BL_SW + 4 * x + (i & 3)];
+                t += bpp == 16 ? bl_level(p, ch) : di_expect(p >> (16 - 8 * ch) & 0xFF, n, bayer4[i / 4][i & 3]);
+            }
+            m = (float)t / 16.0f;
+            v = ((float)(10 + 13 * (y / 11)) * (1.0f - al) + (float)(10 + 13 * (y % 11)) * al) * (float)n / 255.0f;
+            e = m > v ? m - v : v - m;
+            if (e > worst) worst = e;
+            sum += e;
+            cnt++;
+            if (x) {
+                j = (m > last ? m - last : last - m) - (v > lastv ? v - lastv : lastv - v);
+                if (j > jump) jump = j;
+            }
+            last = m;
+            lastv = v;
+        }
+    }
+    say("blend: one soft layer, %lu bits, %s: largest jump %lu/1000 of a level, mean error %lu, worst %lu", bl_bits[ch], what,
+        milli(jump), milli(sum / (float)cnt), milli(worst));
+}
+
+static void blend_rule_tests(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
+{
+    DDPIXELFORMAT p565, p32;
+    DWORD x, ch, q, i;
+    say("blend (what a blended value becomes in a 16-bit target, DX7 HAL device)");
+    ZeroMemory(&p565, sizeof p565);
+    p565.dwSize = sizeof p565;
+    p565.dwFlags = DDPF_RGB;
+    p565.dwRGBBitCount = 16;
+    p565.dwRBitMask = 0xF800;
+    p565.dwGBitMask = 0x07E0;
+    p565.dwBBitMask = 0x001F;
+    p32 = p565;
+    p32.dwRGBBitCount = 32;
+    p32.dwRBitMask = 0x00FF0000;
+    p32.dwGBitMask = 0x0000FF00;
+    p32.dwBBitMask = 0x000000FF;
+    for (bl_mode = BL_BLACK; bl_mode <= BL_FRACTION; bl_mode++) {
+        if (!bl_draw(dd, d3d, &p565, 16, BL_W, BL_H)) {
+            check(FALSE, "blend: the R5G6B5 target");
+            return;
+        }
+        if (bl_mode == BL_BLACK)
+            for (ch = 0; ch < 2; ch++) {        /* which levels rise, as a row of 0 and 1 from level 0 on */
+                char s[65];
+                DWORD rows = 0, n = 1u << bl_bits[ch];
+                for (x = 0; x < n; x++) {
+                    q = bl_level(bl_img[x], ch);
+                    s[x] = (char)(q >= x ? '0' + (q - x) : '-');
+                    for (i = 1; i < BL_H; i++) rows += bl_level(bl_img[i * BL_W + x], ch) != q;
+                }
+                s[n] = 0;
+                say("blend: a dithered black layer with ONE, ONE lifts the levels 0 to %lu by %s (%lu pixels differ between rows)",
+                    n - 1, s, rows);
+            }
+        bl_judge();
+    }
+    bl_mode = BL_SOFT;
+    for (i = 0; i < 2; i++) {
+        if (!bl_draw(dd, d3d, i ? &p32 : &p565, i ? 32 : 16, BL_SW, BL_SH)) {
+            check(FALSE, "blend: the soft layer's %s target", i ? "X8R8G8B8" : "R5G6B5");
+            return;
+        }
+        for (ch = 0; ch < 2; ch++) bl_soft(i ? "X8R8G8B8 and one dither at the end" : "R5G6B5 with DITHERENABLE", i ? 32 : 16, ch);
+    }
+}
+
+/* ------------------------------------------- the dither through the blend */
+
+/*
+ * A soft layer over dark colours steps by whole levels when its dither is
+ * lost in the blend. The pixel programs carry it through (shader/frontend/
+ * dither.c, hal32/design.md section 24), for SRCALPHA with INVSRCALPHA.
+ * Judged on the DX7, the DX6 and the DX5 device, in R5G6B5:
+ *
+ *   layers    23 pairs of a layer's colour over a background, 64 bands of
+ *             alpha 0 to 0.3, 4 x 4 pixels each. In levels of the channel
+ *             the mean of a block is within 0.4 + 0.9 d of the exact blend,
+ *             d the distance from the layer's colour to the result (0 to
+ *             1), and two neighbouring bands differ by no more than 0.5
+ *             beyond the exact blend. The simulation stays below 0.31 + 0.9
+ *             d and 0.44. Today's card without it jumps by 0.9.
+ *   nothing   16 layers of alpha 0, each another colour: no pixel changes.
+ *   switches  draws without blending, with the two factors, with and
+ *             without dither, additive ones and a lightmap pass, every
+ *             kind after every other: each as in a picture of its kind
+ *             alone. A program of one form under the factors of another
+ *             would show here.
+ *   32 bits   the layers into X8R8G8B8, the same with and without
+ *             DITHERENABLE.
+ *
+ * `d3dtest dither` also draws the layers with the driver's switch
+ * BlendDither at 4, the old way, and prints the same numbers for it. With
+ * the switch at 4 from outside nothing of the layers is judged.
+ */
+#define DL_W 256
+#define DL_H 92
+#define DL_ROWS 23
+#define DL_KINDS 6
+enum { DL_LAYERS, DL_NOTHING, DL_SWITCHES };
+typedef struct { LPDIRECT3DDEVICE7 d7; LDEV *l; } DLDEV;
+static LPDIRECTDRAW7 dl_dd;
+static LPDIRECT3D7 dl_d3d;
+static int dl_scene;
+static DWORD dl_arg;                    /* DL_LAYERS: DITHERENABLE. DL_NOTHING: with the layers. DL_SWITCHES: the one kind
+                                         * drawn, DL_KINDS all */
+static DWORD dl_img[DL_KINDS + 1][DL_W * DL_H];
+
+/* row r's layer and background; its group: 0 dark over dark, 1 white over
+ * dark, 2 dark over bright */
+static DWORD dl_pair(DWORD r, DWORD *c, DWORD *b)
+{
+    static const BYTE dark[4] = { 20, 60, 100, 140 }, under[3] = { 10, 40, 70 };
+    if (r < 16) { *c = dark[r / 4]; *b = dark[r % 4]; return 0; }
+    if (r < 19) { *c = 255; *b = under[r - 16]; return 1; }
+    *c = (r - 19) / 2 * 20;
+    *b = (r - 19) % 2 ? 250 : 180;
+    return 2;
+}
+static DWORD dl_alpha(DWORD band) { return (77 * band + 31) / 63; }
+
+static void dl_rs(DLDEV *d, D3DRENDERSTATETYPE rs, DWORD v)
+{
+    if (d->d7) IDirect3DDevice7_SetRenderState(d->d7, rs, v);
+    else l_rs(d->l, rs, v);
+}
+
+/* the pixels x..x+w-1, y..y+h-1, the edges halfway between pixel centres */
+static void dl_quad(DLDEV *d, DWORD x, DWORD y, DWORD w, DWORD h, DWORD c)
+{
+    TLV v[4];
+    DWORD i;
+    if (!d->d7) {
+        l_quad(d->l, (float)x - 0.5f, (float)y - 0.5f, (float)(x + w) - 0.5f, (float)(y + h) - 0.5f, 0.0f, 0.0f, 1.0f, 1.0f, c);
+        return;
+    }
+    for (i = 0; i < 4; i++) {
+        v[i].x = (float)((i & 1) ? x + w : x) - 0.5f;
+        v[i].y = (float)((i & 2) ? y + h : y) - 0.5f;
+        v[i].z = 0.5f;
+        v[i].rhw = 1.0f;
+        v[i].c = c;
+        v[i].s = 0;
+    }
+    IDirect3DDevice7_DrawPrimitive(d->d7, D3DPT_TRIANGLESTRIP, TLV_FVF, v, 4, 0);
+}
+
+static void dl_factors(DLDEV *d, DWORD src, DWORD dst)
+{
+    dl_rs(d, D3DRENDERSTATE_SRCBLEND, src);
+    dl_rs(d, D3DRENDERSTATE_DESTBLEND, dst);
+}
+
+static void dl_layers(DLDEV *d)
+{
+    DWORD r, x, c, b;
+    for (r = 0; r < DL_ROWS; r++) {
+        dl_pair(r, &c, &b);
+        dl_quad(d, 0, 4 * r, DL_W, 4, grey(b, 255));
+    }
+    dl_factors(d, D3DBLEND_SRCALPHA, D3DBLEND_INVSRCALPHA);
+    dl_rs(d, D3DRENDERSTATE_ALPHABLENDENABLE, TRUE);
+    for (r = 0; r < DL_ROWS; r++) {
+        dl_pair(r, &c, &b);
+        for (x = 0; x < 64; x++) dl_quad(d, 4 * x, 4 * r, 4, 4, grey(c, dl_alpha(x)));
+    }
+}
+
+/* draw k of the 72: 36 pairs of kinds, so every kind follows every other */
+static DWORD dl_kind(DWORD k) { return (k & 1) ? k / 2 % DL_KINDS : k / 2 / DL_KINDS; }
+
+static void dl_switch_draw(DLDEV *d, DWORD k)
+{
+    static const struct { BYTE blend, src, dst, dither; } st[DL_KINDS] = {
+        { FALSE, D3DBLEND_ONE, D3DBLEND_ZERO, TRUE },
+        { TRUE, D3DBLEND_SRCALPHA, D3DBLEND_INVSRCALPHA, TRUE },
+        { TRUE, D3DBLEND_ONE, D3DBLEND_ONE, TRUE },
+        { TRUE, D3DBLEND_DESTCOLOR, D3DBLEND_ZERO, TRUE },
+        { TRUE, D3DBLEND_SRCALPHA, D3DBLEND_INVSRCALPHA, FALSE },
+        { TRUE, D3DBLEND_SRCALPHA, D3DBLEND_ONE, TRUE } };
+    DWORD j = dl_kind(k);
+    if (dl_arg != DL_KINDS && dl_arg != j) return;
+    dl_rs(d, D3DRENDERSTATE_ALPHABLENDENABLE, st[j].blend);
+    dl_rs(d, D3DRENDERSTATE_DITHERENABLE, st[j].dither);
+    dl_factors(d, st[j].src, st[j].dst);
+    if (d->d7)                          /* and another program every third draw */
+        IDirect3DDevice7_SetTextureStageState(d->d7, 0, D3DTSS_COLOROP, k % 3 ? D3DTOP_SELECTARG1 : D3DTOP_MODULATE);
+    dl_quad(d, k % 12 * 8, k / 12 * 8, 8, 8, (64 + 2 * k) << 24 | (30 + 3 * k) << 16 | (200 - 2 * k) << 8 | (90 + k));
+}
+
+static void dl_draw(DLDEV *d)
+{
+    DWORD k;
+    if (d->d7) {
+        base_state(d->d7);
+        IDirect3DDevice7_SetRenderState(d->d7, D3DRENDERSTATE_TEXTUREFACTOR, 0xFFC0FFE0);
+        IDirect3DDevice7_SetTextureStageState(d->d7, 0, D3DTSS_COLORARG2, D3DTA_TFACTOR);
+    } else {
+        l_base(d->l);
+    }
+    dl_rs(d, D3DRENDERSTATE_ALPHABLENDENABLE, FALSE);
+    dl_rs(d, D3DRENDERSTATE_DITHERENABLE, dl_scene == DL_LAYERS ? dl_arg : TRUE);
+    if (dl_scene == DL_LAYERS) {
+        dl_layers(d);
+        return;
+    }
+    for (k = 0; k < 64; k++) dl_quad(d, 4 * k, 0, 4, DL_H, grey(4 * k + 2, 255));
+    if (dl_scene == DL_SWITCHES) {
+        for (k = 0; k < 72; k++) dl_switch_draw(d, k);
+    } else if (dl_arg) {
+        dl_factors(d, D3DBLEND_SRCALPHA, D3DBLEND_INVSRCALPHA);
+        dl_rs(d, D3DRENDERSTATE_ALPHABLENDENABLE, TRUE);
+        for (k = 0; k < 16; k++) dl_quad(d, 0, 0, DL_W, DL_H, grey(17 * k, 0));
+    }
+}
+
+static void dl_scene7(LPDIRECT3DDEVICE7 d7) { DLDEV d; d.d7 = d7; d.l = NULL; dl_draw(&d); }
+static void dl_scenel(LDEV *l) { DLDEV d; d.d7 = NULL; d.l = l; dl_draw(&d); }
+
+/* the picture of scene and arg on interface ver into img */
+static BOOL dl_picture(int ver, DWORD bpp, int scene, DWORD arg, DWORD *img)
+{
+    DDPIXELFORMAT pf;
+    DDSURFACEDESC2 sd;
+    LPDIRECTDRAWSURFACE7 s7 = NULL;
+    LPDIRECTDRAWSURFACE4 s4 = NULL;
+    DWORD x, y;
+    HRESULT hr;
+    ZeroMemory(&pf, sizeof pf);
+    pf.dwSize = sizeof pf;
+    pf.dwFlags = DDPF_RGB;
+    pf.dwRGBBitCount = bpp;
+    pf.dwRBitMask = bpp == 16 ? 0xF800 : 0x00FF0000;
+    pf.dwGBitMask = bpp == 16 ? 0x07E0 : 0x0000FF00;
+    pf.dwBBitMask = bpp == 16 ? 0x001F : 0x000000FF;
+    dl_scene = scene;
+    dl_arg = arg;
+    if (ver == 7 ? !render(dl_dd, dl_d3d, &IID_IDirect3DHALDevice, DDSCAPS_VIDEOMEMORY, &pf, DL_W, DL_H, dl_scene7, &s7)
+                 : !l_render(ver, &IID_IDirect3DHALDevice, DDSCAPS_VIDEOMEMORY, &pf, DL_W, DL_H, dl_scenel, &s4)) {
+        check(FALSE, "dither: blended, DX%d: the %lu-bit target on the HAL device", ver == 7 ? 7 : ver == 3 ? 6 : 5, bpp);
+        return FALSE;
+    }
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    hr = s7 ? IDirectDrawSurface7_Lock(s7, NULL, &sd, DDLOCK_WAIT | DDLOCK_READONLY, NULL)
+            : IDirectDrawSurface4_Lock(s4, NULL, &sd, DDLOCK_WAIT | DDLOCK_READONLY, NULL);
+    if (SUCCEEDED(hr)) {
+        for (y = 0; y < DL_H; y++)
+            for (x = 0; x < DL_W; x++) img[y * DL_W + x] = pixel(&sd, bpp, x, y) & (bpp == 16 ? 0xFFFF : 0xFFFFFF);
+        if (s7) IDirectDrawSurface7_Unlock(s7, NULL);
+        else IDirectDrawSurface4_Unlock(s4, NULL);
+    } else {
+        check(FALSE, "dither: blended: Lock of the target (%08lx)", hr);
+    }
+    if (s7) IDirectDrawSurface7_Release(s7);
+    if (s4) IDirectDrawSurface4_Release(s4);
+    return SUCCEEDED(hr);
+}
+
+/* the layers in img against the exact blend: a line for each group,
+ * counted when `judge` */
+static void dl_judge(const DWORD *img, BOOL judge, const char *what)
+{
+    static const char *const name[3] = { "dark layers over dark", "white over dark", "dark over bright" };
+    DWORD g, r, x, i, ch, c, b;
+    for (g = 0; g < 3; g++) {
+        float over = 0.0f, jump[2] = { 0.0f, 0.0f }, sum[2] = { 0.0f, 0.0f }, worst[2] = { 0.0f, 0.0f };
+        DWORD n = 0;
+        char buf[320];
+        for (r = 0; r < DL_ROWS; r++) {
+            if (dl_pair(r, &c, &b) != g) continue;
+            n += 64;
+            for (ch = 0; ch < 2; ch++) {
+                float last = 0.0f, lastv = 0.0f, top = (float)((1u << bl_bits[ch]) - 1);
+                for (x = 0; x < 64; x++) {
+                    float al = (float)dl_alpha(x) / 255.0f, v8 = (float)b * (1.0f - al) + (float)c * al;
+                    float v = v8 * top / 255.0f, m, e, d = ((float)c - v8) / 255.0f, j;
+                    DWORD t = 0;
+                    for (i = 0; i < 16; i++) t += bl_level(img[(4 * r + i / 4) * DL_W + 4 * x + (i & 3)], ch);
+                    m = (float)t / 16.0f;
+                    e = m > v ? m - v : v - m;
+                    if (d < 0.0f) d = -d;
+                    sum[ch] += e;
+                    if (e > worst[ch]) worst[ch] = e;
+                    if (e - 0.9f * d > over) over = e - 0.9f * d;
+                    j = (m > last ? m - last : last - m) - (v > lastv ? v - lastv : lastv - v);
+                    if (x && j > jump[ch]) jump[ch] = j;
+                    last = m;
+                    lastv = v;
+                }
+            }
+        }
+        wsprintfA(buf, "dither: blended, %s, %s, in 1/1000 of a level (5 and 6 bits): largest jump %lu and %lu, mean error %lu "
+                  "and %lu, worst %lu and %lu, %lu beyond 0.9 d", what, name[g], milli(jump[0]), milli(jump[1]),
+                  milli(sum[0] / (float)n), milli(sum[1] / (float)n), milli(worst[0]), milli(worst[1]), milli(over));
+        if (judge) check(jump[0] <= 0.5f && jump[1] <= 0.5f && over <= 0.4f, "%s", buf);
+        else say("  %s", buf);
+    }
+}
+
+/* the driver's switch: its value, 0 without one, and a new one (0: none) */
+static DWORD dl_switch(void)
+{
+    HKEY k;
+    DWORD v = 0, type = 0, n = sizeof v;
+    if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "Software\\W98NV50\\nv50", 0, KEY_READ, &k) != ERROR_SUCCESS) return 0;
+    if (RegQueryValueExA(k, "BlendDither", NULL, &type, (BYTE *)&v, &n) != ERROR_SUCCESS || type != REG_DWORD) v = 0;
+    RegCloseKey(k);
+    return v;
+}
+
+static BOOL dl_set_switch(DWORD v)
+{
+    HKEY k;
+    LONG r;
+    if (RegCreateKeyExA(HKEY_LOCAL_MACHINE, "Software\\W98NV50\\nv50", 0, NULL, 0, KEY_WRITE, NULL, &k, NULL) != ERROR_SUCCESS)
+        return FALSE;
+    r = v ? RegSetValueExA(k, "BlendDither", 0, REG_DWORD, (const BYTE *)&v, sizeof v) : RegDeleteValueA(k, "BlendDither");
+    RegCloseKey(k);
+    return r == ERROR_SUCCESS;
+}
+
+static void dl_interface(int ver, DWORD had, BOOL old_way)
+{
+    static const char *const name[3] = { "DX5", "DX6", "DX7" };
+    const char *dx = name[ver == 7 ? 2 : ver - 2];
+    DWORD i, k, x, y, bad;
+    char what[60];
+    if (dl_picture(ver, 16, DL_LAYERS, TRUE, dl_img[0])) {
+        wsprintfA(what, "%s%s", dx, had == 4 ? ", BlendDither 4 (not judged)" : "");
+        dl_judge(dl_img[0], had != 4, what);
+    }
+    if (dl_picture(ver, 16, DL_NOTHING, 0, dl_img[0]) && dl_picture(ver, 16, DL_NOTHING, 1, dl_img[1])) {
+        for (bad = 0, i = 0; i < DL_W * DL_H; i++) bad += dl_img[0][i] != dl_img[1][i];
+        check(!bad, "dither: blended, %s: 16 layers of alpha 0 change nothing (%lu of %lu pixels changed)", dx, bad,
+              (DWORD)(DL_W * DL_H));
+    }
+    for (k = 0; k <= DL_KINDS && dl_picture(ver, 16, DL_SWITCHES, k, dl_img[k]); k++) ;
+    if (k > DL_KINDS) {
+        DWORD first = 72, touched = 0;
+        for (bad = 0, k = 0; k < 72; k++)
+            for (y = k / 12 * 8; y < k / 12 * 8 + 8; y++)
+                for (x = k % 12 * 8; x < k % 12 * 8 + 8; x++) {
+                    DWORD p = dl_img[DL_KINDS][y * DL_W + x];
+                    touched += p != dl_img[(dl_kind(k) + 1) % DL_KINDS][y * DL_W + x];    /* against the bare background */
+                    if (p == dl_img[dl_kind(k)][y * DL_W + x]) continue;
+                    if (!bad++) first = k;
+                }
+        check(!bad && touched > 72 * 32, "dither: blended, %s: 72 draws of 6 kinds in turn, each as with its kind alone (%lu of 4608 "
+              "pixels not, the first in draw %lu of kind %lu, %lu drawn)", dx, bad, first, dl_kind(first % 72), touched);
+    }
+    if (dl_picture(ver, 32, DL_LAYERS, FALSE, dl_img[0]) && dl_picture(ver, 32, DL_LAYERS, TRUE, dl_img[1])) {
+        for (bad = 0, i = 0; i < DL_W * DL_H; i++) bad += dl_img[0][i] != dl_img[1][i];
+        check(!bad, "dither: blended, %s: X8R8G8B8: the same image with and without DITHERENABLE (%lu pixels differ)", dx, bad);
+    }
+    if (!old_way || had == 4) return;
+    if (!dl_set_switch(4)) {
+        check(FALSE, "dither: blended: BlendDither 4 in the registry");
+        return;
+    }
+    if (dl_picture(ver, 16, DL_LAYERS, TRUE, dl_img[0])) {
+        wsprintfA(what, "%s, BlendDither 4 (not judged)", dx);
+        dl_judge(dl_img[0], FALSE, what);
+    }
+    check(dl_set_switch(had), "dither: blended: BlendDither put back to %lu", had);
+}
+
+static void dither_blend_tests(HMODULE ddraw, LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d, BOOL old_way)
+{
+    DDCREATE create = (DDCREATE)GetProcAddress(ddraw, "DirectDrawCreate");
+    LPDIRECTDRAW dd1 = NULL;
+    DWORD had = dl_switch();
+    say("dither: blended draws (SRCALPHA, INVSRCALPHA into R5G6B5, BlendDither %lu)", had);
+    dl_dd = dd;
+    dl_d3d = d3d;
+    dl_interface(7, had, old_way);
+    if (create && SUCCEEDED(create(NULL, &dd1, NULL))) {
+        IDirectDraw_SetCooperativeLevel(dd1, NULL, DDSCL_NORMAL);
+        IDirectDraw_QueryInterface(dd1, &IID_IDirectDraw4, (LPVOID *)&l_dd4);
+        IDirectDraw_QueryInterface(dd1, &IID_IDirect3D2, (LPVOID *)&l_d3d2);
+        if (l_dd4) IDirectDraw4_QueryInterface(l_dd4, &IID_IDirect3D3, (LPVOID *)&l_d3d3);
+    }
+    if (l_dd4 && l_d3d3) dl_interface(3, had, old_way);
+    else check(FALSE, "dither: blended: IDirect3D3");
+    if (l_dd4 && l_d3d2) dl_interface(2, had, old_way);
+    else say("SKIP dither: blended, DX5: no IDirect3D2");
+    if (l_d3d2) IDirect3D2_Release(l_d3d2);
+    if (l_d3d3) IDirect3D3_Release(l_d3d3);
+    if (l_dd4) IDirectDraw4_Release(l_dd4);
+    l_d3d2 = NULL;
+    l_d3d3 = NULL;
+    l_dd4 = NULL;
+    if (dd1) IDirectDraw_Release(dd1);
+}
+
 /* d3dtest fs16: in 640x480x16 full screen, what the T&L HAL device lists
  * as texture formats, and whether a managed V8U8 texture can be made
  * (BumpEarth fails there and not on the 32-bit desktop) */
@@ -6325,6 +6943,35 @@ static void fs_taa(LPDIRECTDRAWSURFACE7 prim, LPDIRECT3DDEVICE7 dev, DWORD bpp, 
         check(FALSE, "%s, transparency antialiasing: the switch put back", what);
 }
 
+/* the layers of dither_blend_tests on the chain at 16 bpp: every sample of
+ * a pixel carries the same dither, so the resolve keeps it */
+static void fs_blend(LPDIRECTDRAWSURFACE7 prim, LPDIRECT3DDEVICE7 dev, const char *what)
+{
+    DDSURFACEDESC2 sd;
+    char w2[128];
+    DWORD x, y, had = dl_switch();
+    IDirect3DDevice7_Clear(dev, 0, NULL, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER, FS_BG, 1.0f, 0);
+    if (FAILED(IDirect3DDevice7_BeginScene(dev))) return;
+    dl_scene = DL_LAYERS;
+    dl_arg = TRUE;
+    dl_scene7(dev);
+    IDirect3DDevice7_SetRenderState(dev, D3DRENDERSTATE_ALPHABLENDENABLE, FALSE);
+    IDirect3DDevice7_SetRenderState(dev, D3DRENDERSTATE_DITHERENABLE, FALSE);
+    IDirect3DDevice7_EndScene(dev);
+    IDirectDrawSurface7_Flip(prim, NULL, DDFLIP_WAIT);
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    if (FAILED(IDirectDrawSurface7_Lock(prim, NULL, &sd, DDLOCK_WAIT | DDLOCK_READONLY, NULL))) {
+        check(FALSE, "%s, blended layers: Lock of the primary", what);
+        return;
+    }
+    for (y = 0; y < DL_H; y++)
+        for (x = 0; x < DL_W; x++) dl_img[0][y * DL_W + x] = pixel(&sd, 16, x, y) & 0xFFFF;
+    IDirectDrawSurface7_Unlock(prim, NULL);
+    wsprintfA(w2, "%s%s", what, had == 4 ? ", BlendDither 4 (not judged)" : "");
+    dl_judge(dl_img[0], had != 4, w2);
+}
+
 static void fs_level(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d, DWORD bpp, DWORD level)
 {
     DDSURFACEDESC2 sd;
@@ -6391,6 +7038,7 @@ static void fs_level(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d, DWORD bpp, DWORD level)
             }
         }
         if (level == 4) fs_taa(prim, dev, bpp, N, what);
+        if (level == 4 && bpp == 16) fs_blend(prim, dev, what);
         IDirect3DDevice7_Release(dev);
     }
     if (z) IDirectDrawSurface7_Release(z);
@@ -6423,7 +7071,8 @@ static void fsaa_tests(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
     check(SUCCEEDED(hr), "fsaa: SetDisplayMode 640x480x%lu (%08lx)", bpp, hr);
     if (SUCCEEDED(hr))
         for (i = 0; i < 4; i++) fs_level(dd, d3d, bpp, lv[i]);
-    /* 4x once more at 16 bpp (transparency antialiasing's ladder on R5G6B5) */
+    /* 4x once more at 16 bpp (transparency antialiasing's ladder on R5G6B5,
+     * and blended layers under the dither) */
     if (bpp == 32) {
         hr = IDirectDraw7_SetDisplayMode(dd, 640, 480, 16, 0, 0);
         check(SUCCEEDED(hr), "fsaa: SetDisplayMode 640x480x16 (%08lx)", hr);
@@ -8374,6 +9023,7 @@ void __stdcall start(void)
         farplane7(dd, d3d);             /* the legacy scenes' far plane through IDirect3DDevice7 too */
         legacy_tests(ddraw);
         dither_tests(dd, d3d);
+        dither_blend_tests(ddraw, dd, d3d, FALSE);
         IDirect3D7_Release(d3d);
         goto done;
     }
@@ -8401,6 +9051,8 @@ void __stdcall start(void)
     }
     if (lstrlenA(GetCommandLineA()) >= 6 && lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 6, "dither") == 0) {
         dither_tests(dd, d3d);
+        dither_blend_tests(ddraw, dd, d3d, TRUE);
+        blend_rule_tests(dd, d3d);
         IDirect3D7_Release(d3d);
         goto done;
     }
@@ -8462,6 +9114,7 @@ void __stdcall start(void)
     zundef_tests(dd, d3d);
     legacy_tests(ddraw);
     dither_tests(dd, d3d);
+    dither_blend_tests(ddraw, dd, d3d, FALSE);
     IDirect3D7_Release(d3d);
 done:
     if (dd) IDirectDraw7_Release(dd);

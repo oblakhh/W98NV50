@@ -14,7 +14,8 @@
  *     positions, bump matrices, point size values, ...; see ffconst.h).
  *
  * Alpha test, blending, depth, stencil, culling, fill mode, shade mode and
- * sampler state stay in hardware and are not part of any key.
+ * sampler state stay in hardware and are not part of any key, but for the
+ * dither of a blended draw (ffps_key.dblend).
  *
  * State numbers: D3DRS_*, D3DTSS_*, D3DTOP_*, D3DTA_*, D3DMCS_*, D3DFOG_*,
  * D3DVBF_*, D3DTTFF_*, D3DTSS_TCI_* and D3DLIGHT_* as defined in MinGW-w64
@@ -34,7 +35,7 @@
 
 #define FF_MAX_STAGES 8
 #define FF_MAX_LIGHTS 8
-#define FF_KEY_VERSION 17          /* bump on any change of key layout or meaning (3: ffps_key.dither,
+#define FF_KEY_VERSION 18          /* bump on any change of key layout or meaning (3: ffps_key.dither,
                                     * 4: ffps_key.ckey, 5: ffvs_key.fog_eye and ffps_key.fog_abs,
                                     * 6: ffps_stage.cshift, ashift, carg3 and aarg3, the operations
                                     * FF_TOP_GL_* and the selectors FF_TA_GL_*; 6 and 7 on the
@@ -47,7 +48,7 @@
                                     * FFVS_FOGEYE_COORD, GL 1.4's fog coordinate; 15: ffps_key.a2c and
                                     * a2c_ref, transparency antialiasing's sharpened alpha; 16:
                                     * ffps_key.depth16, the depth of a 16-bit Z buffer; 17: depth16
-                                    * gone, its byte the pad again) */
+                                    * gone, its byte the pad again; 18: the pad is ffps_key.dblend) */
 
 /* ---------------------------------------------------- D3D state numbers */
 
@@ -357,6 +358,15 @@ enum ffps_dither {
     FFPS_DITHER_444            /* A4R4G4B4 */
 };
 
+/* ffps_key.dblend: the dither of a blended draw, carried through the
+ * blend (frontend/dither.c; = enum sh_ps_dblend). The program multiplies
+ * its colour by the source factor, and whoever sets the blend sends ONE
+ * in its place: the two must always change together */
+enum ffps_dblend {
+    FFPS_DBLEND_NONE = 0,
+    FFPS_DBLEND_SRCALPHA       /* SRCALPHA, INVSRCALPHA */
+};
+
 /* ffps_stage.bump: how this stage's coordinates are perturbed */
 #define FFPS_BUMP_NONE 0
 #define FFPS_BUMP_ENV  1           /* previous stage is D3DTOP_BUMPENVMAP */
@@ -415,7 +425,7 @@ struct ffps_key {
                                     * a2c_ref the smallest 8-bit alpha the alpha test passes (1..255); both
                                     * 0 without it */
     u8 a2c_ref;
-    u8 pad;                        /* zero */
+    u8 dblend;                     /* enum ffps_dblend; 0 without dither */
     struct ffps_stage st[FF_MAX_STAGES];
 };
 
@@ -492,6 +502,9 @@ struct ff_d3d_state {
     u32 vs_writes_specular;                /* programmable VS writes oD1 (fog source without oFog) */
     u32 rt_dither;                         /* draw-time: enum ffps_dither of the render target's format
                                             * (FFPS_DITHER_NONE for 32 bpp: dithering is ignored there) */
+    u32 rt_dblend;                         /* draw-time: enum ffps_dblend of the draw's blend state, as the
+                                            * caller also sends it to the card (hal32/d3d/dblend.h). Left 0
+                                            * by gl/ */
     u32 tex_ckey;                          /* draw-time: the texture on stage 0 has a source colour key
                                             * (DDCKEY_SRCBLT; its range in c[FFPS_C_CKEY_LO/HI]) */
     u32 a2c_width, a2c_ref;                /* draw-time: transparency antialiasing's sharpened alpha (core/msaa.h
@@ -544,6 +557,11 @@ u32 ff_flat_mode(const struct ff_d3d_state *s);
  * rt_dither when DITHERENABLE is on, else NONE; the FF pixel key's
  * `dither` and sh_parse_opts.ps_dither behind an application shader. */
 u32 ff_dither_mode(const struct ff_d3d_state *s);
+
+/* Its form for a blended draw (enum ffps_dblend = enum sh_ps_dblend):
+ * rt_dblend where ff_dither_mode gives a dither, else NONE; `dblend` and
+ * sh_parse_opts.ps_dblend. */
+u32 ff_dblend_mode(const struct ff_d3d_state *s);
 
 /* OpenGL's fog distance (gl/ffmap.c; GL 1.1 section 3.10 and
  * GL_NV_fog_distance), applied to keys ff_build_keys made: the table fog

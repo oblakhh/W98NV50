@@ -3,7 +3,7 @@
 # nvreg.sh NAME VALUE|del ... - set or delete DWORD values under the guest's
 # HKLM\Software\W98NV50\nv50 (the driver's switches that are not settings:
 # MiniVDD, DosSecond, DosFlip, DosRetrace, DosFlipTest, LfbWC, ShadowLfb,
-# ShadowLfbKB, ShadowLfbTest, DosTrace, RescanTest, DispTest, DispFallback, GammaDeathReset, RefuseCardTest, LogTo)
+# ShadowLfbKB, ShadowLfbTest, DosTrace, RescanTest, DispTest, DispFallback, GammaDeathReset, RefuseCardTest, LogTo, BlendDither)
 # through rcagent: a .reg file put on C: and merged by regedit /s.
 #
 #   tools/vm/nvreg.sh RescanTest 1

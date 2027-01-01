@@ -753,23 +753,28 @@ over an old frame).
 
 **Arguments.** none: everything, `aniso`, `bump`, `ckey`, `fog`, `fsaa`
 (with transparency antialiasing's ladder at 4x, and 4x once more at 16
-bpp), `legacy` (with dither), `dither`, `zundef`, `pal`: P8 textures on
-the DX7, DX6 and DX5 interfaces at 32 and 16 bpp (the caps, a palette
-change and another palette between draws, 32 textures on one palette,
-a Lock, Blts, a mip chain, LINEAR between entries, a colour key, alpha
-palettes, a managed texture). `palanim`: the palette-animation bound of
-`docs/history/plans/paletted.md` 6, timed, only when named. `backfill`, only
-when named: colour fills onto a DX7 flip chain's back buffer that
+bpp with blended layers under the dither), `legacy` (with dither),
+`dither` (the dither, blended layers under it on the DX7, DX6 and DX5
+device, `hal32/design.md` 24, the same layers with `BlendDither` 4 for
+comparison, and, only here, what a blended value becomes in R5G6B5:
+black with ONE, ONE, all levels with SRCALPHA, INVSRCALPHA, with ONE,
+ONE and with ONE, INVSRCALPHA against the rules it could follow),
+`zundef`, `pal`: P8 textures on the DX7, DX6 and DX5 interfaces at 32
+and 16 bpp (the caps, a palette change and another palette between
+draws, 32 textures on one palette, a Lock, Blts, a mip chain, LINEAR
+between entries, a colour key, alpha palettes, a managed texture).
+`palanim`: the palette-animation bound of
+`docs/history/plans/paletted.md` 6, timed, only when named. `backfill`,
+only when named: colour fills onto a DX7 flip chain's back buffer that
 Direct3D draws into, whole and in part, under and over a triangle and
 over a Lock's writes, at 640x480 with 32 and 16 bpp, each frame flipped
 and the front read back (`hal32/design.md` 13). `edges`: the picture's
 edges at 1x and every forced level through interfaces 7, 3 and 2 at 32
 and 16 bpp (`hal32/design.md` 15, "The first column and row"), a part of
-`fsaa` too. `fs16` and
-`palprobe` (probes: what reaches the HAL, checks as notes). `entries`:
-GetInfo, SetRenderTarget and the clears of the DX7, DX6, DX5 and DX3
-interfaces, each clear read back. `exitlive`: a DX7 device left alive at
-ExitProcess (DDHELP's ContextDestroyAll).
+`fsaa` too. `fs16` and `palprobe` (probes: what reaches the HAL, checks
+as notes). `entries`: GetInfo, SetRenderTarget and the clears of the
+DX7, DX6, DX5 and DX3 interfaces, each clear read back. `exitlive`: a
+DX7 device left alive at ExitProcess (DDHELP's ContextDestroyAll).
 
 **The 16-bit Z scenes.** `legacy`'s 16-bit Z scenes judge the HAL's
 scaled 24-bit buffer (`hal32/design.md` 14, "The 24-bit buffer"). On
@@ -779,38 +784,39 @@ depth fill scenes failed ([history/plans/z24.md](history/plans/z24.md) section 5
 
 #### 3.2.3 `d3d8test`
 
-**What it checks.** the DX8 path: caps and formats as an application sees
-them, user-memory / vertex-buffer / indexed draws, vertex declarations
-over streams, state blocks, blend ops, the colour write mask, DX8 filters,
-vs 1.1 and ps 1.1-1.4 scenes (shaders assembled at build time), a Clear in
-each half's viewport after drawing in the other half, XYZRHW depths
-beyond the viewport's MaxZ (Wine's `depth_clamp_test`), user clip planes
-behind a vs (clip space), fog after a shader, textures released while the
-card still draws with them (two new ones, and 16 whose vertices go round
-the vertex ring), anisotropy, FSAA (forced and
+**What it checks.** the DX8 path: caps and formats as an application
+sees them, user-memory / vertex-buffer / indexed draws, vertex
+declarations over streams, state blocks, blend ops, the colour write
+mask, DX8 filters, vs 1.1 and ps 1.1-1.4 scenes (shaders assembled at
+build time), a Clear in each half's viewport after drawing in the other
+half, XYZRHW depths beyond the viewport's MaxZ (Wine's
+`depth_clamp_test`), user clip planes behind a vs (clip space), fog
+after a shader, the dither of blended layers behind a ps 1.1, textures
+released while the card still draws with them (two new ones, and 16
+whose vertices go round the vertex ring), anisotropy, FSAA (forced and
 explicit, MULTISAMPLEMASK, rectangles over the screen's top row and left
-column at the full colour), ZBIAS, limits (4096x4096 textures,
-MaxTextureRepeat, textures and render target textures whose sizes are no
-powers of two, in 32 and 16 bits), many textures (3000 live ones drawn
-twice, more than the 2046 TIC entries, and 64 MB of texture copies in a
-GPU budget capped at 48 MB), volume textures (every slice and level of
-each format and of extreme sizes, filtering between slices and between
-mip levels, addressing in the third direction, LockBox, UpdateTexture,
-two volumes in a shader, more of them than the
-budget holds), point sprites, Present rates, a lockable back buffer read
-every frame into a texture at 1024x768x32 (the locks' pixels and
-rectangle, writes through a lock kept, frames a second with READONLY
+column at the full colour), ZBIAS, limits
+(4096x4096 textures, MaxTextureRepeat, textures and render target
+textures whose sizes are no powers of two, in 32 and 16 bits), many
+textures (3000 live ones drawn twice, more than the 2046 TIC entries,
+and 64 MB of texture copies in a GPU budget capped at 48 MB), volume
+textures (every slice and level of each format and of extreme sizes,
+filtering between slices and between mip levels, addressing in the third
+direction, LockBox, UpdateTexture, two volumes in a shader, more of them
+than the budget holds), point sprites, Present rates, a lockable back
+buffer read every frame into a texture at 1024x768x32 (the locks' pixels
+and rectangle, writes through a lock kept, frames a second with READONLY
 and with writable locks), Max Payne 2's logo videos (six textures given
 a whole new picture through UpdateTexture or a managed texture's lock
 and drawn every frame, with and without 4x multisampling, over a D24S8
 buffer never cleared in memory that held set bits, every fourth of 240
 frames read back whole), a new full-screen chain at 1024x768 and one
-after a Reset black before the first draw over buffers an earlier
-device left magenta (one back buffer, two, one with 4x, the front read
-before and after each Present without a draw, and a back buffer written
-through a lock before its first Present kept), a full-screen device's
-exit (judged by whether its last unpresented draws stay off the
-repainted desktop).
+after a Reset black before the first draw over buffers an earlier device
+left magenta (one back buffer, two, one with 4x, the front read before
+and after each Present without a draw, and a back buffer written through
+a lock before its first Present kept), a full-screen device's exit
+(judged by whether its last unpresented draws stay off the repainted
+desktop).
 
 **The released textures.** The scene with two new textures catches a
 driver that gives their memory back too early: there all its 16384
@@ -1657,12 +1663,12 @@ has a FAULT or an `[E]` line.
 | Program | What it gives |
 | --- | --- |
 | `ddtest` | 356 lines |
-| `d3dtest` | 363 lines |
-| `d3dtest legacy` | 166 lines |
+| `d3dtest` | 382 lines |
+| `d3dtest legacy` | 185 lines |
 | `d3dtest fog`, `zundef` | 35 and 5 lines |
 | `d3dtest pal`, `backfill` | 215 and 46 lines |
 | `d3dtest palanim` | 11 lines, less than 4 ms more a frame with the palette changed every frame |
-| `d3d8test` | 683 lines, 0 known failures |
+| `d3d8test` | 689 lines, 0 known failures |
 | `d3d8test fsaa` | 174 lines |
 | `d3d8test p8` | 56 lines |
 | `d3d8test volume` | 171 lines |

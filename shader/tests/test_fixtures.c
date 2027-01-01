@@ -420,6 +420,10 @@ static int run_file(const char *path, const char *filter)
                 for (i = 0; i < 4; i++) if (!strcmp(val, modes[i])) { t->opts.ps_dither = i; found = 1; }
                 if (!found) { printf("FAIL %s:%d: unknown dither mode %s\n", path, line, val); n_fail++; }
             }
+            else if (!strcmp(key, "dblend")) {
+                if (!strcmp(val, "srcalpha")) t->opts.ps_dblend = SH_PS_DBLEND_SRCALPHA;
+                else if (strcmp(val, "none")) { printf("FAIL %s:%d: unknown blend form %s\n", path, line, val); n_fail++; }
+            }
             else if (!strcmp(key, "a2c")) {
                 /* opt a2c <width 1..254 | deriv> <the smallest 8-bit alpha the test passes> */
                 char ref[16];

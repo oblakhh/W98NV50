@@ -128,6 +128,7 @@ typedef struct {
     /* the lean (window depth) prepare chose for the draw on a scaled
      * 24-bit Z buffer (zbias.h zbias_lean24, hal32/design.md 14) */
     double zlean;
+    BOOL plain_dither;                  /* BlendDither 4, read at ContextCreate: no dither through the blend (dblend.h) */
     /* item 12 (guard.c): faults caught in this context's entries; at
      * SEH_CTX_MAX (16) it is dead: ctx_of does not find it, so its
      * entries answer D3DHAL_CONTEXT_BAD without running, until

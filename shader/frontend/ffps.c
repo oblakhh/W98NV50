@@ -239,7 +239,8 @@ int sh_build_ffps(const struct ffps_key *k, struct sh_ir_module *m, struct sh_di
     if (ir_module_init(m, SH_STAGE_PIXEL)) return sh_diag_set(diag, SH_ERR_NOMEM, ~0u, "ffps: out of memory");
     if (k->version != FF_KEY_VERSION || k->nstages > FF_MAX_STAGES || k->fog > FFPS_FOG_EXP2 || k->fog_pos > 1 ||
         (k->fog_pos && k->fog < FFPS_FOG_LINEAR) || k->fog_abs > 1 || (k->fog_abs && (k->fog < FFPS_FOG_LINEAR || k->fog_pos)) ||
-        k->dither > FFPS_DITHER_444 || k->ckey > 1 || (!k->a2c && k->a2c_ref) || k->pad ||
+        k->dither > FFPS_DITHER_444 || k->ckey > 1 || (!k->a2c && k->a2c_ref) || k->dblend > FFPS_DBLEND_SRCALPHA ||
+        (k->dblend && !k->dither) ||
         (k->ckey && (!k->nstages || !k->st[0].tex))) {
         ir_module_fini(m);
         return sh_diag_set(diag, SH_ERR_ARG, ~0u, "ffps: bad key (version %u, %u stages, fog %u)",
@@ -323,8 +324,9 @@ int sh_build_ffps(const struct ffps_key *k, struct sh_ir_module *m, struct sh_di
         if (k->fog == FFPS_FOG_SPECALPHA) in_specular(&p);    /* the slot the key builder expects */
         ffg_fog(g, k->fog, &fc, p.cur);
     }
-    /* last, as the ROP's conversion would be: the 16-bpp dither */
-    if (k->dither != FFPS_DITHER_NONE) ffg_dither(g, k->dither, p.cur);
+    /* last, as the ROP's conversion would be: the 16-bpp dither, in a
+     * blended draw's form with the source factor */
+    if (k->dither != FFPS_DITHER_NONE) ffg_dither(g, k->dither, k->dblend, p.cur);
     /* transparency antialiasing's sharpened alpha, the alpha's last step (a2c.c) */
     if (k->a2c != SH_PS_A2C_NONE) ffg_a2c(g, k->a2c, k->a2c_ref, p.cur);
     ffg_mov(g, ffg_do(oc, IR_MASK_XYZW), ffg_t(p.cur));
