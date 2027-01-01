@@ -782,7 +782,9 @@ over streams, state blocks, blend ops, the colour write mask, DX8 filters,
 vs 1.1 and ps 1.1-1.4 scenes (shaders assembled at build time), a Clear in
 each half's viewport after drawing in the other half, XYZRHW depths
 beyond the viewport's MaxZ (Wine's `depth_clamp_test`), user clip planes
-behind a vs (clip space), fog after a shader, anisotropy, FSAA (forced and
+behind a vs (clip space), fog after a shader, textures released while the
+card still draws with them (two new ones, and 16 whose vertices go round
+the vertex ring), anisotropy, FSAA (forced and
 explicit, MULTISAMPLEMASK, rectangles over the screen's top row and left
 column at the full colour), ZBIAS, limits (4096x4096 textures,
 MaxTextureRepeat, textures and render target textures whose sizes are no
@@ -806,6 +808,12 @@ before and after each Present without a draw, and a back buffer written
 through a lock before its first Present kept), a full-screen device's
 exit (judged by whether its last unpresented draws stay off the
 repainted desktop).
+
+**The released textures.** The scene with two new textures catches a
+driver that gives their memory back too early: there all its 16384
+pixels are wrong and the log has a trapped read (the GTS 250,
+2027-01-01). The scene with 16 textures passes on that driver too, so
+its pass proves nothing about the fault.
 
 **Arguments.** none: everything, `fsaa`, `aniso`, `limits`, `textures`,
 `present`, `trails`, `video`, `stale`, `exit`, `p8` (P8 textures, with
@@ -1651,7 +1659,7 @@ has a FAULT or an `[E]` line.
 | `d3dtest fog`, `zundef` | 35 and 5 lines |
 | `d3dtest pal`, `backfill` | 215 and 46 lines |
 | `d3dtest palanim` | 11 lines, less than 4 ms more a frame with the palette changed every frame |
-| `d3d8test` | 681 lines, 0 known failures |
+| `d3d8test` | 683 lines, 0 known failures |
 | `d3d8test fsaa` | 174 lines |
 | `d3d8test p8` | 56 lines |
 | `d3d8test volume` | 171 lines |

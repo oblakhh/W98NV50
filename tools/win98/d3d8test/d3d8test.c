@@ -42,7 +42,8 @@
  * cnd, lrp, texbem, texreg2ar, texm3x2tex, texkill, phase/texld/_x8,
  * texdepth, projected tex, texm3x3tex into a cube, a cube's face edges
  * under WRAP sampled LINEAR, Q8W8V8U8, fog after a shader) and state
- * blocks holding shaders and their constants. The shaders are assembled
+ * blocks holding shaders and their constants. Beside them: textures
+ * released while the card still draws with them. The shaders are assembled
  * at build time from shaders.asm (tools/gen/d3dasm -h). Scenes known to
  * fail today print "FAIL(known: why)" and are counted apart.
  *
@@ -2336,6 +2337,112 @@ static void scene_ps_texbem(void)
     IDirect3DTexture8_Release(bump);
 }
 
+/* Textures released right after a draw that samples them, while the card
+ * still draws: the driver may give a texture's memory back only after the
+ * draw's own fence. Each draw is one strip that covers the target REL_LAYERS
+ * times, 20 ms and more on a GTS 250, so a release that waits for an
+ * earlier fence frees the texture under the draw. What is then read is 0, and
+ * the card logs TRAP_TEXTURE.
+ *
+ * rel_new: one draw of two textures never used before. Binding the second
+ * one uploads it, and that upload goes out ahead of the draw.
+ * rel_known: 16 textures drawn once before, then a strip with each through a
+ * viewport of its own. Together their vertices go round the driver's 16 MB
+ * ring, which sends the draws before that point off in the middle of one. */
+#define REL_LAYERS 20000                /* two vertices each: 1.1 MB, three draws to a 4 MB part of the ring */
+#define REL_TEX 16                      /* so the 13th draw at the latest comes round to the first one's part */
+#define REL_BYTES ((2 * REL_LAYERS + 4 * REL_TEX) * sizeof(TTLV))
+static DWORD rel_col;
+static DWORD tx_rel(UINT l, UINT x, UINT y) { (void)l; (void)x; (void)y; return 0xFF000000 | rel_col; }
+
+static IDirect3DVertexBuffer8 *rel_strip(void)
+{
+    IDirect3DVertexBuffer8 *vb = NULL;
+    BYTE *p;
+    UINT i;
+    if (FAILED(IDirect3DDevice8_CreateVertexBuffer(g_dev, REL_BYTES, D3DUSAGE_WRITEONLY, TTLV_FVF, D3DPOOL_DEFAULT, &vb)))
+        return NULL;
+    if (FAILED(IDirect3DVertexBuffer8_Lock(vb, 0, REL_BYTES, &p, 0))) {
+        IDirect3DVertexBuffer8_Release(vb);
+        return NULL;
+    }
+    for (i = 0; i < REL_BYTES / sizeof(TTLV); i++)
+        ((TTLV *)p)[i] = ttv(i & 1 ? (float)W : 0.0f, i & 2 ? (float)H : 0.0f, (float)(i & 1), (float)(i >> 1 & 1));
+    IDirect3DVertexBuffer8_Unlock(vb);
+    return vb;
+}
+
+static void rel_draw(IDirect3DVertexBuffer8 *vb, UINT start)
+{
+    HRESULT hr;
+    IDirect3DDevice8_SetVertexShader(g_dev, TTLV_FVF);
+    IDirect3DDevice8_SetStreamSource(g_dev, 0, vb, sizeof(TTLV));
+    hr = IDirect3DDevice8_DrawPrimitive(g_dev, D3DPT_TRIANGLESTRIP, start, 2 * REL_LAYERS - 2);
+    if (FAILED(hr)) check(FALSE, "textures released under a draw: DrawPrimitive %08lx", hr);
+}
+
+static void scene_rel_new(void)
+{
+    IDirect3DVertexBuffer8 *vb = rel_strip();
+    IDirect3DTexture8 *a, *b;
+    rel_col = 0xC00000;
+    a = make_tex(4, 4, 1, tx_rel);
+    rel_col = 0x0060C0;
+    b = make_tex(4, 4, 1, tx_rel);
+    want_fill(0x00C060C0);
+    if (vb && a && b) {
+        tex_stage(a, D3DTEXF_POINT, D3DTEXF_POINT, D3DTEXF_NONE);
+        ps_stage(1, (IDirect3DBaseTexture8 *)b, D3DTADDRESS_CLAMP);
+        IDirect3DDevice8_SetTextureStageState(g_dev, 1, D3DTSS_TEXCOORDINDEX, 0);
+        IDirect3DDevice8_SetTextureStageState(g_dev, 1, D3DTSS_COLOROP, D3DTOP_ADD);
+        IDirect3DDevice8_SetTextureStageState(g_dev, 1, D3DTSS_COLORARG1, D3DTA_TEXTURE);
+        IDirect3DDevice8_SetTextureStageState(g_dev, 1, D3DTSS_COLORARG2, D3DTA_CURRENT);
+        rel_draw(vb, 0);
+        IDirect3DDevice8_SetTextureStageState(g_dev, 1, D3DTSS_COLOROP, D3DTOP_DISABLE);
+        IDirect3DDevice8_SetTextureStageState(g_dev, 1, D3DTSS_TEXCOORDINDEX, 1);
+        IDirect3DDevice8_SetStreamSource(g_dev, 0, NULL, 0);
+        ps_done(0);
+    } else check(FALSE, "textures released under a draw: the buffer and the textures");
+    if (a) IDirect3DTexture8_Release(a);    /* the one bound before the other's upload goes first */
+    if (b) IDirect3DTexture8_Release(b);
+    if (vb) IDirect3DVertexBuffer8_Release(vb);
+}
+
+static void scene_rel_known(void)
+{
+    IDirect3DVertexBuffer8 *vb = rel_strip();
+    IDirect3DTexture8 *t[REL_TEX];
+    D3DVIEWPORT8 vp = { 0, 0, W, H, 0.0f, 1.0f };
+    BOOL ok = vb != NULL;
+    int i;
+    for (i = 0; i < REL_TEX; i++) {
+        rel_col = 0xFF0000 | (DWORD)(i * 17) << 8 | (DWORD)(255 - i * 17);
+        want_rect(i * (W / REL_TEX), 0, (i + 1) * (W / REL_TEX), H, rel_col);
+        if (!(t[i] = make_tex(4, 4, 1, tx_rel))) ok = FALSE;
+    }
+    if (ok) {
+        for (i = 0; i < REL_TEX; i++) {
+            tex_stage(t[i], D3DTEXF_POINT, D3DTEXF_POINT, D3DTEXF_NONE);
+            tex_quad(0, 0, 8, 8);
+        }
+        vp.Width = W / REL_TEX;
+        for (i = 0; i < REL_TEX; i++) {
+            vp.X = (DWORD)i * vp.Width;
+            IDirect3DDevice8_SetViewport(g_dev, &vp);
+            IDirect3DDevice8_SetTexture(g_dev, 0, (IDirect3DBaseTexture8 *)t[i]);
+            rel_draw(vb, 4 * (UINT)i);          /* a start of its own: no earlier copy holds these vertices */
+        }
+        vp.X = 0;
+        vp.Width = W;
+        IDirect3DDevice8_SetViewport(g_dev, &vp);
+        IDirect3DDevice8_SetStreamSource(g_dev, 0, NULL, 0);
+        ps_done(0);
+    } else check(FALSE, "textures released under a draw: the buffer and the textures");
+    for (i = 0; i < REL_TEX; i++)
+        if (t[i]) IDirect3DTexture8_Release(t[i]);
+    if (vb) IDirect3DVertexBuffer8_Release(vb);
+}
+
 /* texreg2ar t1, t0 samples stage 1 at (t0.a, t0.r): the "ar" texture
  * holds the map's texel centres in alpha and red, so the map appears as
  * it is (a wrong channel pair would give one column or row) */
@@ -3002,6 +3109,8 @@ static void shader_tests(void)
     } else {
         say("SKIP ps_1_1: texbem with L6V5U5: not in the format list");
     }
+    run(scene_rel_new, "two new textures released right after a slow draw with both", 1);
+    run(scene_rel_known, "16 textures released right after slow draws that go round the vertex ring", 1);
     run(scene_ps_texreg2ar, "ps_1_1: texreg2ar", 1);
     run(scene_ps_texm3x2, "ps_1_1: texm3x2pad + texm3x2tex (transposed map)", 1);
     run(scene_ps_texkill, "ps_1_1: texkill t0 (x, y cross 0 at 32; z < 0 kills all; w ignored)", 1);

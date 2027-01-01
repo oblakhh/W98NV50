@@ -1546,8 +1546,15 @@ RT/ZETA sizes in elements, the scissors and viewport in pixels.
   writable Lock and by a Blt onto it, and a texture that was rendered into
   is resolved from its render-target shadow first. The copies run on the
   DirectDraw channel ahead of the draw, and a Lock waits for them (the level's
-  `last_seq`). Freeing a texture waits for the fence of its last bind
+  `last_seq`). Freeing a texture waits for the fence of its last draw
   (kicked first if that draw has not gone out yet).
+- **The fence of a draw** is known only once the draw is written. Between
+  the bind of its first texture and its last method, a later stage's
+  upload or resolve and a part of the vertex ring taken again each kick
+  the channel. So `d3dtex_drawn` notes the fence, for the copies and the
+  TIC entries of all stages the program samples, after the draw's
+  methods. What `d3dtex_bind` notes covers the upload alone. Until the
+  draw is noted, its textures are the ones of the draw being built.
 - **Records, copies and entries.** A texture's record lives as long as
   its surfaces, and there are as many records as surfaces (4096,
   `HAL_MAX_SURFACES`), so the records never run out first. Its copy and
@@ -1555,7 +1562,7 @@ RT/ZETA sizes in elements, the scissors and viewport in pixels.
   short (`vid_gpu_room`, section 5), the least recently used texture
   first, and made again from the surfaces at its next draw
   (`textures: copies dropped: ...`, logged eight times). A texture loses
-  neither while queued work samples it (its last bind's fence) nor while
+  neither while queued work samples it (its last draw's fence) nor while
   the draw being built uses it (the last texture each stage looked up).
   The number of live textures is bounded by the surfaces' budget, which
   CreateSurface reports to the runtime. A texture that still cannot be
@@ -1591,10 +1598,17 @@ RT/ZETA sizes in elements, the scissors and viewport in pixels.
   hands its 2048 out the same way, round robin. Sampler states become TSC
   entries through a cache of 512. When it is full the HAL waits for the
   channel and starts again. The CPU writes an entry only while no queued
-  work can read it, and `TIC_FLUSH`, `TSC_FLUSH` and the texture cache
-  invalidation precede the draw that first uses a new entry or new
-  texels. `d3d8test textures` draws 3000 textures twice, the second time
-  in reverse order (the VM, 2026-12-18).
+  work can read it, with the one exception below, and `TIC_FLUSH`,
+  `TSC_FLUSH` and the texture cache invalidation precede the draw that
+  first uses a new entry or new texels. `d3d8test textures` draws 3000
+  textures twice, the second time in reverse order (the VM, 2026-12-18).
+- **A full TSC cache can give a draw the wrong sampler.** `sampler()` in
+  `texture.c` then waits for `halLastSeq`, the last fence that went out,
+  and does not kick. Draws still in the pushbuffer, and the stages
+  already bound for the draw being built, name entries that are written
+  again. It takes more than 512 different samplers, and no game is known
+  to use that many. The repair is a kick before the wait, and the
+  earlier stages of the draw bound again.
 - **Formats** as listed to the runtime: A8R8G8B8, X8R8G8B8, R5G6B5,
   A1R5G5B5, A4R4G4B4 (Mesa's TIC words for the matching gallium formats),
   DXT1-5, the bump formats V8U8, L6V5U5, X8L8V8U8, Q8W8V8U8 and

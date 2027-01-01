@@ -1894,6 +1894,7 @@ void d3d_draw_token(D3DCTX *c, const D3DHAL_DP2COMMAND *cmd)
     default:
         break;
     }
+    d3dtex_drawn(st.fp->info.sampler_mask);
 }
 
 /* ------------------------------------------------------- DX8 draws (D7) */
@@ -1993,6 +1994,7 @@ void d3d_draw8(D3DCTX *c, DWORD pt, DWORD nprims, const BYTE *const *vb, const D
         if (trace < 12) hal_log("  d3d_draw8: prepared, ring %08lx%08lx", (DWORD)(call.gpu[0] >> 32), (DWORD)call.gpu[0]);
         if (ib) draw_elements(prim, ib, istride, nverts, sub);
         else draw_arrays(prim, 0, nverts);
+        d3dtex_drawn(st.fp->info.sampler_mask);
     }
     if (trace < 12) hal_log("  d3d_draw8: done");
     trace++;

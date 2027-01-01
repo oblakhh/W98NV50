@@ -261,6 +261,7 @@ BOOL  d3dtex_ckey(D3DCTX *c, DWORD stage, float lo[4], float hi[4]);
 /* up to date, with its sampler, as fragment unit `stage`; dbg: the
  * PsDebug sampler bits (D3D_PSDBG_*) for this draw, 0 normally */
 void d3dtex_bind(D3DCTX *c, DWORD stage, DWORD dbg);
+void d3dtex_drawn(DWORD mask);          /* after the draw's methods: its samplers (sampler_mask) */
 void d3dtex_forget(SURFREC *r);
 void d3dtex_reset(void);
 /* the GPU's budget is short by `need` bytes: textures' copies dropped, the

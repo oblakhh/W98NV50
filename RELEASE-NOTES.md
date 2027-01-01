@@ -22,6 +22,10 @@ To update from 0.14.1, follow `INSTALL.md` section 7.
   dropped a frame now and then, in Direct3D and more often in OpenGL.
 - **No leftovers of the old picture** flash up when a game changes the
   resolution, as Thief II does for its books.
+- **No wrong colours from a texture that a game drops** right after
+  drawing with it, in Direct3D. The driver could free its memory while
+  the card was still using it. Versions 0.12.0 to 0.14.1 have this
+  fault. We know it from a test program, not from a game.
 - **OpenGL works after a DOS box on the VESA fallback**
   (`NativeDisplay=0`). A new OpenGL program could fail there.
 

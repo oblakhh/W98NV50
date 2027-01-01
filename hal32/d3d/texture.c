@@ -29,8 +29,8 @@
  * way, round robin). A copy is dropped when the GPU's budget runs short
  * (vid_gpu_room), the least recently used first, and made again from the
  * surfaces at the next bind. Either is taken only from a texture no
- * queued work samples (its last bind's fence passed, after a kick if that
- * bind is not out yet) and never from one the draw being built uses (the
+ * queued work samples (its last draw's fence passed, after a kick if that
+ * draw is not out yet) and never from one the draw being built uses (the
  * last texture each stage looked up). Sampler states get TSC entries from
  * a cache. The CPU writes an entry only while no queued work can read it,
  * and the draw that first uses it is preceded by TIC_FLUSH / TSC_FLUSH
@@ -91,7 +91,7 @@ typedef struct {
     DWORD bo, bytes;                    /* the copy's BO and its size (counted in vid_gpu_used); 0 = no copy */
     u64   gpu;
     DWORD tic;                          /* TIC entry + 1, 0 = none */
-    DWORD seq;                          /* the fence after which no queued work reads the copy (0 = none) */
+    DWORD seq;                          /* the fence after which no queued work reads the copy (0 = none; d3dtex_drawn) */
     DWORD used;                         /* use_tick at its last lookup: the copies' least recently used */
     DWORD pal_gen;                      /* P8: the palette generation the copy holds (pal.c), 0 = none yet */
 } TEX;
@@ -108,7 +108,7 @@ static SURFREC **lvl_at(const TEX *t, DWORD f, DWORD l)
 #define LVL(t, f, l) (*lvl_at((t), (f), (l)))
 
 /* The TIC entries: owner (record index + 1, 0 = free), the fence of the
- * entry's last bind, and a list in order of the binds (tic_next from the
+ * entry's last draw, and a list in order of the binds (tic_next from the
  * sentinel NTIC is the least recently bound) */
 static DWORD tic_owner[NTIC], tic_seq[NTIC];
 static WORD tic_prev[NTIC + 1], tic_next[NTIC + 1];
@@ -205,6 +205,12 @@ static void seq_wait(DWORD seq, int site)
 static BOOL seq_passed(DWORD seq)
 {
     return !seq || !chan_ready() || ((LONG)(seq - blk->halLastSeq) <= 0 && chan_passed(seq));
+}
+
+/* the fence of what is in the pushbuffer now (0 is no fence) */
+static DWORD next_seq(void)
+{
+    return blk->halLastSeq + 1 ? blk->halLastSeq + 1 : 1;
 }
 
 static BOOL in_draw(const TEX *t)
@@ -1144,6 +1150,17 @@ void d3dtex_bind(D3DCTX *c, DWORD stage, DWORD dbg)
         bound_tic[stage] = slot;
         bound_tsc[stage] = tsc;
     }
-    t->seq = tic_seq[slot] = blk->halLastSeq + 1 ? blk->halLastSeq + 1 : 1;   /* the draw goes out with the next kick */
+    t->seq = tic_seq[slot] = next_seq();    /* the upload's, and the draw's if nothing kicks before it: d3dtex_drawn */
     PROF_POP(PC_TEX);
+}
+
+/* The draw that samples the stages in mask is written: what it reads is
+ * read until the next kick. d3dtex_bind could not know that kick yet,
+ * since a later stage's upload or resolve and the vertex ring may have
+ * kicked after it. Until here in_draw() kept the draw's textures. */
+void d3dtex_drawn(DWORD mask)
+{
+    DWORD k, seq = next_seq();
+    for (k = 0; k < FF_MAX_STAGES; k++)
+        if ((mask & (1u << k)) && cur[k] && cur[k]->tic) cur[k]->seq = tic_seq[cur[k]->tic - 1] = seq;
 }
