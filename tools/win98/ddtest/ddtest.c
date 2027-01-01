@@ -35,6 +35,8 @@
  *   without releasing its surfaces and textures, by ExitProcess and by
  *   TerminateProcess; video memory and the VxD's buffers come back
  *   (test_reclaim below).
+ * Many (also alone as "ddtest many", "ddtest many full"): 5000 surfaces
+ *   at once, as the levels of 1000 textures (test_many below).
  * Exclkill (alone as "ddtest exclkill", not in the suite): a full-screen
  *   child killed with its flip chain on display, then a second start;
  *   what the display, the mode and the second start show (test_exclkill
@@ -1157,6 +1159,101 @@ static void test_surfaces(LPDIRECTDRAW dd, LPDIRECTDRAW2 dd2)
     test_blt_to_screen(dd);
     test_primary_source(dd);
     test_bltcheck(dd);
+}
+
+/* ---------------------------------------------------------------- many
+ * More surfaces than the 4096 the HAL had records for: 1000 textures of
+ * 16x16x32 with 5 levels through IDirectDraw7 (each level a surface, a
+ * surface handle and 4 KB), every level written when it is made and read
+ * when all are there, then released in the order they were made. The times
+ * of the first and the last 250 show whether the HAL's tables slow down
+ * as they fill. `ddtest many full` goes on until CreateSurface refuses. */
+#define MANY_LEVELS 5
+#define MANY_MAX    3400
+static LPDIRECTDRAWSURFACE7 many_t[MANY_MAX];
+
+/* level l's words written (or compared): the wrong ones, ~0 when a level
+ * is missing or not locked */
+static DWORD many_rw(LPDIRECTDRAWSURFACE7 top, DWORD i, BOOL write)
+{
+    LPDIRECTDRAWSURFACE7 s = top, n;
+    DWORD l, x, y, bad = 0;
+    IDirectDrawSurface7_AddRef(s);
+    for (l = 0; l < MANY_LEVELS; l++) {
+        DDSURFACEDESC2 sd;
+        DDSCAPS2 caps;
+        ZeroMemory(&sd, sizeof sd);
+        sd.dwSize = sizeof sd;
+        if (FAILED(IDirectDrawSurface7_Lock(s, NULL, &sd, DDLOCK_WAIT, NULL))) { bad = ~0ul; break; }
+        for (y = 0; y < sd.dwHeight; y++) {
+            volatile DWORD *p = (volatile DWORD *)((BYTE *)sd.lpSurface + y * sd.lPitch);
+            for (x = 0; x < sd.dwWidth; x++) {
+                DWORD v = i << 11 | l << 8 | (y << 4 | x);
+                if (write) p[x] = v;
+                else if (p[x] != v) bad++;
+            }
+        }
+        IDirectDrawSurface7_Unlock(s, NULL);
+        if (l + 1 == MANY_LEVELS) break;
+        ZeroMemory(&caps, sizeof caps);
+        caps.dwCaps = DDSCAPS_TEXTURE | DDSCAPS_MIPMAP;
+        if (FAILED(IDirectDrawSurface7_GetAttachedSurface(s, &caps, &n))) { bad = ~0ul; break; }
+        IDirectDrawSurface7_Release(s);
+        s = n;
+    }
+    IDirectDrawSurface7_Release(s);
+    return bad;
+}
+
+static void test_many(LPDIRECTDRAW dd, LPDIRECTDRAW2 dd2, BOOL full)
+{
+    LPDIRECTDRAW7 dd7 = NULL;
+    DWORD total, free0, free1, free2, want = full ? MANY_MAX : 1000, made, i, bad = 0, lost = 0, t0, run = 0,
+          t[2] = { 0, 0 }, f[2] = { 0, 0 };
+    HRESULT hr;
+    char what[240];
+    hr = IDirectDraw_QueryInterface(dd, &IID_IDirectDraw7, (void **)&dd7);
+    if (FAILED(hr)) { check(FALSE, "many: IDirectDraw7", hr); return; }
+    vidmem(dd2, &total, &free0);
+    for (made = 0; made < want; made++) {
+        DDSURFACEDESC2 sd;
+        DWORD b;
+        ZeroMemory(&sd, sizeof sd);
+        sd.dwSize = sizeof sd;
+        sd.dwFlags = DDSD_CAPS | DDSD_WIDTH | DDSD_HEIGHT | DDSD_PIXELFORMAT | DDSD_MIPMAPCOUNT;
+        sd.ddsCaps.dwCaps = DDSCAPS_TEXTURE | DDSCAPS_MIPMAP | DDSCAPS_COMPLEX | DDSCAPS_VIDEOMEMORY;
+        sd.dwWidth = sd.dwHeight = 1 << (MANY_LEVELS - 1);
+        sd.dwMipMapCount = MANY_LEVELS;
+        pixfmt(&sd.ddpfPixelFormat, 32);
+        t0 = GetTickCount();
+        hr = IDirectDraw7_CreateSurface(dd7, &sd, &many_t[made], NULL);
+        if (FAILED(hr)) break;
+        t0 = GetTickCount() - t0;
+        run = made % 250 ? run + t0 : t0;
+        if (made % 250 == 249) t[made > 249] = run;
+        if ((b = many_rw(many_t[made], made, TRUE)) != 0) lost++;
+    }
+    vidmem(dd2, &total, &free1);
+    for (i = 0; i < made; i++) {
+        DWORD b = many_rw(many_t[i], i, FALSE);
+        if (b == ~0ul) lost++;
+        else bad += b;
+    }
+    for (i = 0; i < made; i++) {
+        t0 = GetTickCount();
+        IDirectDrawSurface7_Release(many_t[i]);
+        t0 = GetTickCount() - t0;
+        run = i % 250 ? run + t0 : t0;
+        if (i % 250 == 249) f[i > 249] = run;
+    }
+    vidmem(dd2, &total, &free2);
+    say("info: many: 250 textures of %u levels: made in %lu ms first, %lu ms last; released in %lu ms first, %lu ms last",
+        MANY_LEVELS, t[0], t[1], f[0], f[1]);
+    wsprintfA(what, "many: %lu textures, %lu surfaces: %lu levels' words wrong, %lu textures not locked; free %lu KB -> %lu "
+              "KB -> %lu KB", made, made * MANY_LEVELS, bad, lost, free0 >> 10, free1 >> 10, free2 >> 10);
+    check((full ? made * MANY_LEVELS > 16000 && hr == DDERR_OUTOFVIDEOMEMORY : made == want) && !bad && !lost &&
+          free1 < free0 && free2 == free0, what, hr);
+    IDirectDraw7_Release(dd7);
 }
 
 /* ---------------------------------------------------------------- flip */
@@ -3305,6 +3402,10 @@ void __stdcall start(void)
         test_reclaim(dd2);
         goto out;
     }
+    if (ends_with("many") || ends_with("many full")) {
+        test_many(dd, dd2, ends_with("full"));
+        goto out;
+    }
     if (gdi16) {
         LPDIRECTDRAWSURFACE prim = NULL;
         DDSURFACEDESC psd;
@@ -3352,6 +3453,7 @@ void __stdcall start(void)
     }
     test_primary(dd);
     test_surfaces(dd, dd2);
+    if (!desktop_only) test_many(dd, dd2, FALSE);
     if (!desktop_only) test_reclaim(dd2);
     if (!desktop_only) {
         /* the flip checks assume the default vsync and frame limit (T3) */

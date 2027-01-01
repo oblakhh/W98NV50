@@ -14,6 +14,7 @@
 #include "d3d/d3d.h"
 #include "d3d/hidx.h"
 #include "d3d/hown.h"
+#include "slots.h"
 #include "shader.h"
 #include "msaa.h"
 #include "seh.h"                        /* seh_ctx_fault (no hooks: the dispatcher is not used here) */
@@ -28,7 +29,7 @@ static DWORD next_id = 1;
  * the linear scan of before compared 473k entries per frame in
  * 3DMark2001's Car Chase); texture.c also caches them per stage
  * until the table changes (d3d_handle_gen). */
-#define MAX_HANDLES 16384
+#define MAX_HANDLES 32768               /* a managed texture's level has two: in system memory and in ours */
 /* D7: the DX8 runtime describes its system-memory surfaces (vertex and
  * index buffers, the system copies of managed textures, its command
  * buffers) with locals that live only as long as the CreateSurfaceEx
@@ -62,6 +63,7 @@ static struct {
                                          * address: what DestroySurface finds it by (hown.h) */
     DWORD key;                          /* the process instance whose CreateSurfaceEx made it: the census */
 } handles[MAX_HANDLES];
+static struct slots live;               /* handles[] in use: handle not 0 */
 static DWORD n_table_full;
 /* (ddlcl, handle) -> entry: an entry is linked while its handle is not 0
  * (remember links it, clear_entry unlinks it) */
@@ -274,7 +276,7 @@ static DWORD ContextDestroy32_body(LPD3DHAL_CONTEXTDESTROYDATA d)
             c->dp2_calls, c->draws, c->fog_draws, c->dead ? " (dead after its faults)" : "");
     {
         DWORD i, used = 0, roots = 0, hmax = 0;
-        for (i = 0; i < MAX_HANDLES; i++)
+        for (i = 0; i < live.top; i++)
             if (handles[i].handle) {
                 used++;
                 if (handles[i].root) roots++;
@@ -333,7 +335,7 @@ void d3d_recs(DWORD key, struct hal_recs *r)
             d3d_decl_count(ctxs[i].id, &r->decls, &r->sbs);
             r->shaders += d3dsh_count(ctxs[i].id);
         }
-    for (i = 0; i < MAX_HANDLES; i++)
+    for (i = 0; i < live.top; i++)
         if (handles[i].handle && handles[i].key == key) r->handles++;
 }
 
@@ -358,7 +360,7 @@ void d3d_sweep(DWORD key, struct hal_recs *r)
             d3d_decl_forget(ctxs[i].id);
             ZeroMemory(&ctxs[i], sizeof ctxs[i]);
         }
-    for (i = 0; i < MAX_HANDLES; i++)
+    for (i = 0; i < live.top; i++)
         if (handles[i].handle && handles[i].key == key) {
             clear_entry(i);
             n++;
@@ -392,7 +394,7 @@ static void clear_entry(DWORD i)
         /* a level, face or attached surface: its parent's copy must not
          * link to it any more (texture.c walks those lists; 2026-11-07
          * review). The parent is one of the same family. */
-        for (j = 0; j < MAX_HANDLES; j++) {
+        for (j = 0; j < live.top; j++) {
             SURFCOPY *p = copy_here(j) ? handles[j].copy : NULL;
             if (!p || j == i || handles[j].ddlcl != handles[i].ddlcl ||
                 (handles[j].handle != handles[i].root && handles[j].root != handles[i].root))
@@ -417,6 +419,8 @@ static void clear_entry(DWORD i)
     if (handles[i].handle && !hidx_remove(&hix, i, (DWORD)handles[i].ddlcl, handles[i].handle) && n_hidx_bad++ < 8)
         hal_log("handle %lu (entry %lu): not in the hash index", handles[i].handle, i);
     ZeroMemory(&handles[i], sizeof handles[i]);
+    slots_freed(&live, i);
+    while (live.top && !handles[live.top - 1].handle) live.top--;
 }
 
 /* The table entry for a handle, or MAX_HANDLES; reads no surface local:
@@ -515,7 +519,7 @@ static LPDDRAWI_DDRAWSURFACE_LCL d3d_surface_(LPDDRAWI_DIRECTDRAW_LCL ddlcl, DWO
 static void forget(LPDDRAWI_DIRECTDRAW_LCL ddlcl, DWORD handle)
 {
     DWORD i;
-    for (i = 0; i < MAX_HANDLES; i++)
+    for (i = 0; i < live.top; i++)
         if ((handles[i].handle == handle || handles[i].root == handle) && handles[i].ddlcl == ddlcl)
             clear_entry(i);
     if (!++d3d_handle_gen) d3d_handle_gen = 1;
@@ -535,7 +539,7 @@ static void forget(LPDDRAWI_DIRECTDRAW_LCL ddlcl, DWORD handle)
 void d3d_surface_destroyed(LPDDRAWI_DDRAWSURFACE_LCL s)
 {
     DWORD i, j, k, rec = surf_of(s->lpGbl) ? (DWORD)s->lpGbl->dwReserved1 : 0;
-    for (i = 0; i < MAX_HANDLES; i++) {
+    for (i = 0; i < live.top; i++) {
         if (!handles[i].handle) continue;
         if (!hown_destroyed(handles[i].copy != NULL, (DWORD)handles[i].orig, handles[i].rec, handles[i].mem, (DWORD)s, rec,
                             (DWORD)s->lpGbl->fpVidMem))
@@ -546,7 +550,7 @@ void d3d_surface_destroyed(LPDDRAWI_DDRAWSURFACE_LCL s)
             DWORD h = handles[i].flip && handles[i].root ? handles[i].root : handles[i].handle;
             LPDDRAWI_DIRECTDRAW_LCL dl = handles[i].ddlcl;
             clear_entry(i);
-            for (j = 0; j < MAX_HANDLES; j++)
+            for (j = 0; j < live.top; j++)
                 if ((handles[j].root == h || handles[j].handle == h) && handles[j].ddlcl == dl)
                     clear_entry(j);
         }
@@ -566,18 +570,19 @@ void d3d_surface_destroyed(LPDDRAWI_DDRAWSURFACE_LCL s)
 static LPDDRAWI_DDRAWSURFACE_LCL remember(LPDDRAWI_DIRECTDRAW_LCL ddlcl, LPDDRAWI_DDRAWSURFACE_LCL s, DWORD root,
                                           DWORD depth)
 {
-    DWORD i, h = s->lpSurfMore ? s->lpSurfMore->dwSurfaceHandle : 0, freei = MAX_HANDLES, n = 0, vid = 0;
+    DWORD i, h = s->lpSurfMore ? s->lpSurfMore->dwSurfaceHandle : 0, freei, n = 0, vid = 0;
     LPATTACHLIST a;
     SURFCOPY *c = NULL;
     if (!h || depth > 16) return NULL;
-    for (i = 0; i < MAX_HANDLES; i++) {
-        if (handles[i].handle == h && handles[i].ddlcl == ddlcl) { freei = i; break; }
-        if (!handles[i].handle && freei == MAX_HANDLES) freei = i;
+    if ((freei = entry(ddlcl, h)) == MAX_HANDLES) {
+        for (freei = live.low; freei < live.top && handles[freei].handle; freei++)
+            ;
+        live.low = freei;
     }
     if (freei == MAX_HANDLES) {
         if (!n_table_full++ || !(n_table_full & 1023)) {
             DWORD used = 0, roots = 0, flips = 0, hmax = 0;
-            for (i = 0; i < MAX_HANDLES; i++) {
+            for (i = 0; i < live.top; i++) {
                 if (!handles[i].handle) continue;
                 used++;
                 if (handles[i].root) roots++;
@@ -633,6 +638,7 @@ static LPDDRAWI_DDRAWSURFACE_LCL remember(LPDDRAWI_DIRECTDRAW_LCL ddlcl, LPDDRAW
     handles[freei].ddlcl = ddlcl;
     handles[freei].handle = h;
     hidx_insert(&hix, freei, (DWORD)ddlcl, h);  /* the entry was free or cleared (unlinked) above */
+    slots_took(&live, freei);
     handles[freei].orig = s;
     handles[freei].copy = c;
     handles[freei].pid = c ? GetCurrentProcessId() : 0;
@@ -738,7 +744,7 @@ static DWORD DestroyDDLocal32_in(LPDDHAL_DESTROYDDLOCALDATA d, DWORD *save)
 static DWORD DestroyDDLocal32_body(LPDDHAL_DESTROYDDLOCALDATA d)
 {
     DWORD i, n = 0;
-    for (i = 0; i < MAX_HANDLES; i++)
+    for (i = 0; i < live.top; i++)
         if (handles[i].handle && handles[i].ddlcl == d->pDDLcl) {
             clear_entry(i);
             n++;

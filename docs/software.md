@@ -56,7 +56,7 @@ vertical blank it scores about 4310.
 - **More than 4096 surface handles at once** (mip levels count). A
   release names only the top surface, and video-memory surfaces get no
   release at all. The HAL frees an entry with its top surface and on
-  DestroySurface, in a table of 16384.
+  DestroySurface (`hal32/design.md` section 11).
 - **Vertex spikes on the monks**: the G92's vertex fetch keeps data
   across draws, so the HAL sends `VERTEX_ARRAY_FLUSH` after every copy
   into its vertex ring.

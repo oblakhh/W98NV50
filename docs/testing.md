@@ -692,7 +692,8 @@ short leaves a setting stored (environment.md 5.16).
 
 **What it checks.** nv50hal.dll's DirectDraw HAL: the primary (caps, Lock,
 GDI readback), video-memory surfaces (8/16/32 bpp, a 64-surface leak
-check, a 16 MB surface), every Blt case on the HAL against DirectDraw's
+check, a 16 MB surface, 5000 surfaces at once as the levels of 1000
+textures, each written and read back), every Blt case on the HAL against DirectDraw's
 emulation byte for byte (fills, overlapping copies, clip lists, source
 colour keys, stretches, system-to-video copies), flip chains (every
 buffer of a new chain black before the first draw, a back buffer
@@ -709,7 +710,9 @@ the processor before it reads the counter sees a good copy as late).
 
 **Arguments.** none: everything, `desktop`: the primary and surface checks
 in the current mode. `gdi16`: GDI's 16-bit readback calibration, `vsync`,
-`vsyncblt` (frames shown by Blt alone), `reclaim`, `exclkill`: a child in exclusive mode at 640x480x16 with its
+`vsyncblt` (frames shown by Blt alone), `many`: the 5000 surfaces alone,
+`many full`: surfaces until the HAL's 16384 records are used up and
+CreateSurface refuses, `reclaim`, `exclkill`: a child in exclusive mode at 640x480x16 with its
 flip chain's second buffer on display ended by a plain TerminateProcess,
 the display's start for 5 s after it, the mode, then a second start with
 every HRESULT logged, the desktop's mode put back at the end (checks: the
@@ -1653,7 +1656,7 @@ has a FAULT or an `[E]` line.
 
 | Program | What it gives |
 | --- | --- |
-| `ddtest` | 354 lines |
+| `ddtest` | 356 lines |
 | `d3dtest` | 363 lines |
 | `d3dtest legacy` | 166 lines |
 | `d3dtest fog`, `zundef` | 35 and 5 lines |

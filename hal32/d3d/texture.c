@@ -55,6 +55,7 @@
 #include "d3d/texmap.h"
 #include "d3d/volume.h"
 #include "g3d_pal.h"
+#include "slots.h"
 
 #define MAX_TEX    HAL_MAX_SURFACES     /* each texture has a surface of its own: never the first to run out */
 #define MAX_CUBE   (HAL_MAX_SURFACES / 6 + 1)  /* a cube has six surfaces or more */
@@ -98,7 +99,7 @@ typedef struct {
 
 static TEX tex[MAX_TEX];
 static SURFREC *cubes[MAX_CUBE][5 * MAX_LEVELS];  /* face f (1..5) level l at (f - 1) * MAX_LEVELS + l */
-static DWORD next_free;                 /* where create() starts looking for a free record */
+static struct slots live;               /* tex[] in use: lvl[0] not NULL */
 static DWORD use_tick;
 
 static SURFREC **lvl_at(const TEX *t, DWORD f, DWORD l)
@@ -292,6 +293,8 @@ static void free_slot(DWORD i)
     for (k = 0; k < FF_MAX_STAGES; k++)
         if (cur[k] == t) cur[k] = NULL;
     ZeroMemory(t, sizeof *t);
+    slots_freed(&live, i);
+    while (live.top && !tex[live.top - 1].lvl[0]) live.top--;
 }
 
 /* a surface goes away: so does the texture it is a level of */
@@ -309,7 +312,7 @@ void d3dtex_evict(DWORD need)
     static DWORD n_log;
     while ((u64)vid_gpu_used + need > vid_gpu_total()) {
         TEX *v = NULL;
-        for (i = 0; i < MAX_TEX; i++)
+        for (i = 0; i < live.top; i++)
             if (tex[i].bo && !in_draw(&tex[i]) && (!v || (LONG)(tex[i].used - v->used) < 0)) v = &tex[i];
         if (!v) break;
         freed += v->bytes;
@@ -339,10 +342,9 @@ void d3dtex_gpu_written(void)
 void d3dtex_reset(void)
 {
     DWORD i;
-    for (i = 0; i < MAX_TEX; i++)
+    for (i = 0; i < live.top; i++)
         if (tex[i].lvl[0]) free_slot(i);
     tic_init();
-    next_free = 0;
     n_tsc = 0;
     null_tic = FALSE;
     for (i = 0; i < FF_MAX_STAGES; i++) bound_tic[i] = bound_tsc[i] = ~0ul;
@@ -499,14 +501,13 @@ static TEX *create(LPDDRAWI_DDRAWSURFACE_LCL s, SURFREC *top)
                        pf->dwRBitMask, pf->dwGBitMask, pf->dwBBitMask, pf->dwRGBAlphaBitMask);
         return NULL;
     }
-    for (n = 0; n < MAX_TEX && tex[(next_free + n) % MAX_TEX].lvl[0]; n++)
+    for (i = live.low; i < live.top && tex[i].lvl[0]; i++)
         ;
-    if (n == MAX_TEX) {                 /* cannot happen: as many records as surfaces */
+    live.low = i;
+    if (i == MAX_TEX) {                 /* cannot happen: as many records as surfaces */
         if (tf_first(TF_MEMORY)) hal_log(TF_LOG "%lux%lu: no texture record left (%u)", top->width, top->height, MAX_TEX);
         return NULL;
     }
-    i = (next_free + n) % MAX_TEX;
-    next_free = (i + 1) % MAX_TEX;
     t = &tex[i];
     ZeroMemory(t, sizeof *t);
     t->fmt = f;
@@ -581,6 +582,7 @@ static TEX *create(LPDDRAWI_DDRAWSURFACE_LCL s, SURFREC *top)
     }
     for (k = 0; k < t->nface; k++)
         for (n = 0; n < t->nlvl; n++) LVL(t, k, n)->tex_slot = i + 1;
+    slots_took(&live, i);
     n_created++;
     if (fmts[f].fourcc == BUMP || fmts[f].hw == G3D_TF_RGBA8_SNORM || fmts[f].hw == G3D_TF_DUDV16 || t->nface == 6) {
         static DWORD n_sig;             /* signed formats and cubes (phase 6 bring-up): past the log budget */

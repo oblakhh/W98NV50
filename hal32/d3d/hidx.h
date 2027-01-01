@@ -23,7 +23,7 @@
 
 #include "nv50core/types.h"
 
-#define HIDX_SLOTS   16384u             /* the table's size (context.c MAX_HANDLES), at most 65535 */
+#define HIDX_SLOTS   32768u             /* the largest table's size (context.c MAX_HANDLES), at most 65535 */
 #define HIDX_BUCKETS 16384u             /* a power of two */
 #define HIDX_END     0xFFFFu
 

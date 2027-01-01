@@ -37,6 +37,7 @@ is in `docs/architecture.md` (sections 5 to 7).
 | `vxd.c` | per-process VxD handles, `vxd_call`, `hal_enter`/`hal_leave`, the HAL lock's use (`hal_recover`, `hal_leave_fault`, LockCensus), the settings and a game's own ones over them, the census of ended processes (`hal_gone_poll`) |
 | `games.h` | the lookup of a program's own settings in the registry, shared with nv50gl.dll |
 | `lock.h` | the HAL lock, header only over six hooks |
+| `slots.h` | which part of a large table is in use: the surface, texture and handle records |
 | `guard.c`, `seh.h` | the frame around every entry: `hal_call`, the trampoline, the fault handler's stages, `SehOff`, fault injection |
 | `hal.h` | internals shared by the source files. `HAL_ENTRY` |
 | `surface.c` | CreateSurface, DestroySurface, Lock, GetAvailDriverMemory, the two VRAM budgets |
@@ -86,7 +87,7 @@ of a `FAULT` line into a function.
   with pthreads and fake hooks: exclusion with four threads, nesting,
   the abandon rule, dead owners, the 3 s line, the 10 s takeover),
   `test_seh` (the exception handler's stage machine), `test_sb` (the
-  state-block arena), `test_hidx`, `test_hown`, `test_idx`, `test_vtx`,
+  state-block arena), `test_hidx`, `test_slots`, `test_hown`, `test_idx`, `test_vtx`,
   `test_zconv`, `test_zconv24`, `test_zbias`, `test_z16rows`, `test_texconv`, `test_legacy`, and `test_texmap`
   (texture.c's layouts, TIC and TSC words and zpass.c's depth entries,
   word for word against the outputs of the code before

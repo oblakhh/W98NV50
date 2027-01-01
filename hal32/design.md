@@ -485,7 +485,12 @@ default.
   `lPitch` to a multiple of 64 (the 2D engine's rule), and keeps the BO
   handle, GPU address and the last fence of the DirectDraw channel that
   used it in a `SURFREC` that `DDRAWI_DDRAWSURFACE_GBL.dwReserved1`
-  points to (index + 1 into `surfs[]`). DestroySurface frees it. The
+  points to (index + 1 into `surfs[]`). DestroySurface frees it. There
+  are 16384 records (`HAL_MAX_SURFACES`), and each level of a texture
+  takes one: Slave Zero's Direct3D renderer holds 7450 in its first
+  level. A new one takes the lowest free record (`slots.h`), so walks
+  end at the last one in use and the pages behind it take no memory. A
+  record is found by its address through a hash index (`d3d/hidx.h`). The
   primary is DirectDraw's (`vmiData.fpPrimary`), which is GDI's screen.
   Flip chains live in the scanout window (section 7). Textures, Z
   buffers and render targets are surfaces like these with GPU-side
@@ -897,7 +902,8 @@ a DirectDraw game sets its ramp on its new primary again.
   `lpSurfMore->dwSurfaceHandle`, which CreateSurfaceEx tells the HAL
   (`fpVidMem` 0: the handle goes away). Handles belong to a DirectDraw
   local object (one per process and DirectDraw object), so the table
-  (16384 slots in the shared data) is keyed by local and handle, and
+  (32768 slots in the shared data, two for each surface record: a
+  managed texture has a level in system memory and one in ours) is keyed by local and handle, and
   hashed (`d3d/hidx.h`, `hal32/tests/test_hidx.c`): `(DirectDraw local,
   handle)` to a chain of slots. The match is still the entry's own
   fields, so an entry in no chain is found by nothing (`handle N (entry
@@ -1556,8 +1562,8 @@ RT/ZETA sizes in elements, the scissors and viewport in pixels.
   methods. What `d3dtex_bind` notes covers the upload alone. Until the
   draw is noted, its textures are the ones of the draw being built.
 - **Records, copies and entries.** A texture's record lives as long as
-  its surfaces, and there are as many records as surfaces (4096,
-  `HAL_MAX_SURFACES`), so the records never run out first. Its copy and
+  its surfaces, and there are as many records as surfaces
+  (`HAL_MAX_SURFACES`), so the records never run out first. Its copy and
   its TIC entry are caches. A copy is dropped when the GPU's budget runs
   short (`vid_gpu_room`, section 5), the least recently used texture
   first, and made again from the surfaces at its next draw

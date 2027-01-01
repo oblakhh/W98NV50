@@ -22,6 +22,9 @@ To update from 0.14.1, follow `INSTALL.md` section 7.
   dropped a frame now and then, in Direct3D and more often in OpenGL.
 - **No leftovers of the old picture** flash up when a game changes the
   resolution, as Thief II does for its books.
+- **Games with very many textures start in Direct3D.** The Slave Zero
+  demo ended at its start, since the driver took no more than 4096
+  pictures at once.
 - **No wrong colours from a texture that a game drops** right after
   drawing with it, in Direct3D. The driver could free its memory while
   the card was still using it. Versions 0.12.0 to 0.14.1 have this

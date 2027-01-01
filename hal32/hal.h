@@ -185,8 +185,9 @@ BOOL hal_gamma(void);
 
 /* surface.c: video memory */
 /* surface.c: the records of the surfaces the HAL made (each texture's
- * too, d3d/texture.c) */
-#define HAL_MAX_SURFACES 4096
+ * too, d3d/texture.c). Each level of a texture is a surface. Slave Zero's
+ * Direct3D renderer makes more than 4096 at its start */
+#define HAL_MAX_SURFACES 16384
 
 typedef struct {
     DWORD handle;           /* BO handle, 0 = free slot */
