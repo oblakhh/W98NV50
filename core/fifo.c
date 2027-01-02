@@ -81,7 +81,7 @@ static int runl_update(struct nv50_core *c, nv_bool wait)
     /* nv50_runl_alloc */
     if (!c->runl_mem.size) {
         /* maxsize = chid->nr (128); nvkm_memory_new(INST, maxsize * 2 * size, 0, false) */
-        r = nv50_gpuobj_new(c, 128 * 2 * entry, 0, NV_FALSE, NULL, &c->runl_mem);
+        r = nv50_gpuobj_new(c, 0x1000, 0, NV_FALSE, NULL, &c->runl_mem);     /* a page: with none_ramfc's */
         if (r) return r;
     } else if (c->runl_offset + segment >= c->runl_mem.size) {
         if ((r = runl_wait(c)) != NV50_OK) return r;   /* "rewind timeout" */
@@ -107,6 +107,22 @@ static int runl_update(struct nv50_core *c, nv_bool wait)
     NV_SRC("engine/fifo/nv50.c:244 nv50_runl_commit");
     nv_wr32(c, NV_PFIFO_CACHE1_PLAYLIST_LEN, c->runl_n);
     return wait ? runl_wait(c) : NV50_OK;
+}
+
+/* PFIFO names channel 127 while it runs none, and reads that channel's
+ * RAMFC when it goes on to a real one. nouveau leaves 0 in its table
+ * entry, which is VRAM address 0: the picture, when the VBIOS set the mode
+ * (docs/hw/bringup.md "PFIFO"). A zeroed one of its own, in the run list's
+ * page: every list begins at the page's start (runl_update's segment is a
+ * page) and ends far below it. */
+static void none_ramfc(struct nv50_core *c)
+{
+    u32 i;
+    NV_SRC("ours: fifo.c none_ramfc (channel 127 is no channel)");
+    for (i = 0; i < 0x100; i += 4) nv50_wo32(c, &c->runl_mem, NV50_NONE_RAMFC + i, 0);
+    nv50_instmem_done(c);
+    NV_SRC("ours: fifo.c none_ramfc (channel 127 is no channel)");
+    nv_wr32(c, NV_PFIFO_CHAN_TABLE(NV50_CHAN_NONE), (u32)((c->runl_mem.addr + NV50_NONE_RAMFC) >> 8));
 }
 
 /* engine/fifo/nv50.c nv50_fifo_init */
@@ -136,6 +152,7 @@ int nv50_fifo_init(struct nv50_core *c)
     c->runl_n = 0;
     c->runl_offset = 0;
     if ((r = runl_update(c, NV_FALSE)) != NV50_OK) return r;   /* runl->func->update(runl) */
+    none_ramfc(c);
 
     NV_SRC("engine/fifo/nv50.c:359 nv50_fifo_init");
     nv_wr32(c, NV_PFIFO_CACHE1_PUSH0, 0x00000001);

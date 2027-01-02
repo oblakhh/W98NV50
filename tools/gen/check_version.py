@@ -11,6 +11,8 @@ header and keep a copy, checked here:
   out the build number);
 - drv16/nv50.inf: DriverVer's version is the four numbers, its date a
   valid mm/dd/yyyy;
+- hal32/nv50hal.rc adds 10 to the major number of the HAL's
+  FILEVERSION, the driver version games see;
 - RELEASE-NOTES.md (the kit's RELNOTES.TXT) names the version near
   its top (the first 12 lines): the newest release's section. The other
   documents name no release, so they need no update when it changes.
@@ -71,6 +73,10 @@ def main():
         want_inf = "%d.%d.%d.%d" % tuple(nums)
         if m.group(4) != want_inf:
             errors.append(f"drv16/nv50.inf: DriverVer's version is {m.group(4)}, version.h says {want_inf}")
+
+    if not re.search(r"^#define\s+VER_FILEMAJOR\s+\(10 \+ W98NV50_VERSION_MAJOR\)",
+                     (root / "hal32/nv50hal.rc").read_text(), re.M):
+        errors.append("hal32/nv50hal.rc: VER_FILEMAJOR is not (10 + W98NV50_VERSION_MAJOR)")
 
     name = defs.get("W98NV50_NAME_STR", "").strip('"')
     if not name:

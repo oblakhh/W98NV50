@@ -30,6 +30,12 @@
 # | 3 11 1 9 | 15 7 13 5 (the standard recursive Bayer matrix). Alpha is
 # untouched. Pixel centres at x + 0.5 (NV50) and at x give the same pixel.
 #
+# The same dither in a blended draw (opt dblend srcalpha beside opt dither:
+# SRCALPHA, INVSRCALPHA, the card gets ONE for the source factor): with c
+# and a saturated, D = (M + 0.5) / 16, t = min(1, 255 a / 8), 255 c' =
+# 255 c a + t (s D - 0.48 - 255 c (1 - s n / 255)), saturated. Alpha is
+# untouched (frontend/dither.h has the numbers that are the card's).
+#
 # Transparency antialiasing's sharpened alpha behind a ps 1.x shader (opt
 # a2c <width> <P>; frontend/a2c.c, core/msaa.h nv50_taa_sharp_*): after
 # the fog stage and the dither, alpha' = sat((a - c) k + 128/255), c = (4
@@ -433,6 +439,89 @@ fog = 0.25
 aux 16 = 0 1 0 1
 pos = 2.5 0.5 0.5 1
 expect oC0 = 103/510 427/510 23/510 0.6 ; fog first (0.2 0.85 0.05), then M = 2, 2.5/16: q = floor(6.35625) = 6, floor(53.70625) = 53, floor(1.70625) = 1 -> 51.5/255, 213.5/255, 11.5/255
+
+=== blend form: R5G6B5, pixel (1, 0), M = 8
+asm:
+    ps_1_1
+    mov r0, v0
+.
+opt dither 565
+opt dblend srcalpha
+v0 = 0.5 0.5 0.5 0.5
+pos = 1.5 0.5 0.5 1
+expect oC0 = 64.02/255 63.895/255 64.02/255 0.5 ; D = 8.5/16: 63.75 + 4.25 - 0.48 - 3.5, green 63.75 + 2.125 - 0.48 - 1.5
+
+=== blend form: a thin layer carries a part of the dither, pixel (0, 0), M = 0
+asm:
+    ps_1_1
+    mov r0, v0
+.
+opt dither 565
+opt dblend srcalpha
+v0 = 0.5 0.5 0.5 4/255
+pos = 0.5 0.5 0.5 1
+expect oC0 = 0.135/255 1.0725/255 0.135/255 4/255 ; t = 1/2: 2 + (0.25 - 0.48 - 3.5) / 2, green 2 + (0.125 - 0.48 - 1.5) / 2
+
+=== blend form: alpha 0 writes nothing, pixel (0, 3), M = 15
+asm:
+    ps_1_1
+    mov r0, v0
+.
+opt dither 565
+opt dblend srcalpha
+v0 = 1 0.5 0 0
+pos = 0.5 3.5 0.5 1
+expect oC0 = 0 0 0 0 ; c a = 0 and t = 0: the sum is the stored level
+
+=== blend form: colours beyond 0 to 1 count as 1 and 0
+asm:
+    ps_1_4
+    add r0, c0, c1
+.
+opt dither 565
+opt dblend srcalpha
+c0 = 1 0.25 -0.5 0.25
+c1 = 1 0.25 -0.5 0.25
+pos = 1.5 0.5 0.5 1
+expect oC0 = 124.27/255 63.895/255 3.77/255 0.5 ; (2, 0.5, -1) as (1, 0.5, 0), as the card does before it multiplies: 127.5 + 3.77 - 7
+
+=== blend form: an alpha of 2 counts as 1 and leaves as it is
+asm:
+    ps_1_4
+    add r0, c0, c1
+.
+opt dither 565
+opt dblend srcalpha
+c0 = 1 0.25 -0.5 1
+c1 = 1 0.25 -0.5 1
+pos = 1.5 0.5 0.5 1
+expect oC0 = 251.77/255 127.645/255 3.77/255 2 ; 255 + 3.77 - 7, green 127.5 + 2.125 - 0.48 - 1.5, 0 + 3.77
+
+=== blend form: an alpha of -1 counts as 0
+asm:
+    ps_1_4
+    add r0, c0, c1
+.
+opt dither 565
+opt dblend srcalpha
+c0 = 1 0.25 -0.5 -0.5
+c1 = 1 0.25 -0.5 -0.5
+pos = 1.5 0.5 0.5 1
+expect oC0 = 0 0 0 -1 ; as alpha 0
+
+=== blend form: after the fog stage
+asm:
+    ps_1_1
+    mov r0, v0
+.
+opt fog factor
+opt dither 565
+opt dblend srcalpha
+v0 = 1 0 0.5 0.5
+fog = 0
+aux 16 = 0.5 0.5 0.5 1
+pos = 1.5 0.5 0.5 1
+expect oC0 = 64.02/255 63.895/255 64.02/255 0.5 ; fully fogged: the fog's colour is blended
 
 === a2c epilogue: width 4 at the reference, GEQUAL 128
 asm:

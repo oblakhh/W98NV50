@@ -73,7 +73,10 @@ IB_PUT in the control page; waits read the channel's REF there (`pb_ref`).
   the last operation goes to the log, and the driver carries on in
   software. A self-test (a fill and overlapping copies, read back) runs
   after every mode set and DOS-box return; a failure switches
-  acceleration off.
+  acceleration off. It draws into the top left 256 x 6 pixels of the
+  picture on show, and the CPU writes black over them before the result is
+  judged or logged, also when it fails: GDI does not repaint under a
+  full-screen game.
 - **Interrupt-time safety.** The cursor entry points never call the VxD
   and change no 32-bit register state: `pb_rd32_16`/`pb_wr32_16` (inline
   assembly in `pushbuf/pb.h`) do one 32-bit load or store each with the
@@ -139,6 +142,10 @@ When nv50core.vxd's display engine has modes to offer
   and takes the pitch (a multiple of 256 bytes) and the framebuffer's
   VRAM offset the VxD answers. If the VxD refuses or the set fails, the
   driver logs `NATIVE SET FAILED` and runs the VBE 4F02 path.
+- **Before a set of another mode** (`SDM_FULL`) `clear_picture` writes
+  black over the new picture's memory. MODE_SET clears nothing, and the
+  old picture would show in the new size and depth until GDI paints. A
+  settings change keeps the picture: nobody repaints after it.
 - **After a fallback** a DOS box's return (`RestoreDesktopMode`) and a
   settings change (the settings escape, section 11) ask MODE_SET again
   first (`SDM_RETRY`, `native_retry`), when the native table's pitch for

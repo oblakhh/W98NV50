@@ -637,8 +637,8 @@ comments are in `tools/win98/`.
   so `grep '^ddtest:' "$DEBUGCON"` works.
 - A check line is `<tool>: ok   <what>` or `<tool>: FAIL <what>`. d3dtest
   also prints `SKIP <what>: <why>` (counted apart). d3d8test prints
-  `FAIL(known: <why>)` for scenes known to fail, counted apart from the
-  failures.
+  such lines without counting them, and `FAIL(known: <why>)` for scenes
+  known to fail, counted apart from the failures.
 - The last line counts: `d3dtest: done: 0 failure(s)`, `ddtest: done, 0
   failure(s)`, `d3d8test: done: 0 failure(s), 0 known failure(s)`,
   `gammatest: done: 0 failure(s), 0 skip(s)`, `haltest: done: 0
@@ -692,7 +692,8 @@ short leaves a setting stored (environment.md 5.16).
 
 **What it checks.** nv50hal.dll's DirectDraw HAL: the primary (caps, Lock,
 GDI readback), video-memory surfaces (8/16/32 bpp, a 64-surface leak
-check, a 16 MB surface), every Blt case on the HAL against DirectDraw's
+check, a 16 MB surface, 5000 surfaces at once as the levels of 1000
+textures, each written and read back), every Blt case on the HAL against DirectDraw's
 emulation byte for byte (fills, overlapping copies, clip lists, source
 colour keys, stretches, system-to-video copies), flip chains (every
 buffer of a new chain black before the first draw, a back buffer
@@ -709,7 +710,12 @@ the processor before it reads the counter sees a good copy as late).
 
 **Arguments.** none: everything, `desktop`: the primary and surface checks
 in the current mode. `gdi16`: GDI's 16-bit readback calibration, `vsync`,
-`vsyncblt` (frames shown by Blt alone), `reclaim`, `exclkill`: a child in exclusive mode at 640x480x16 with its
+`vsyncblt` (frames shown by Blt alone), `many`: the 5000 surfaces alone,
+`many full`: surfaces until the HAL's 16384 records are used up and
+CreateSurface refuses, `reclaim`, `background`: for 60
+s a window draws from 12 surfaces in video memory and checks them, and
+you start a full-screen DOS program meanwhile and end it again (no
+surface changes without being lost, all are restored at the end), `exclkill`: a child in exclusive mode at 640x480x16 with its
 flip chain's second buffer on display ended by a plain TerminateProcess,
 the display's start for 5 s after it, the mode, then a second start with
 every HRESULT logged, the desktop's mode put back at the end (checks: the
@@ -750,23 +756,28 @@ over an old frame).
 
 **Arguments.** none: everything, `aniso`, `bump`, `ckey`, `fog`, `fsaa`
 (with transparency antialiasing's ladder at 4x, and 4x once more at 16
-bpp), `legacy` (with dither), `dither`, `zundef`, `pal`: P8 textures on
-the DX7, DX6 and DX5 interfaces at 32 and 16 bpp (the caps, a palette
-change and another palette between draws, 32 textures on one palette,
-a Lock, Blts, a mip chain, LINEAR between entries, a colour key, alpha
-palettes, a managed texture). `palanim`: the palette-animation bound of
-`docs/history/plans/paletted.md` 6, timed, only when named. `backfill`, only
-when named: colour fills onto a DX7 flip chain's back buffer that
+bpp with blended layers under the dither), `legacy` (with dither),
+`dither` (the dither, blended layers under it on the DX7, DX6 and DX5
+device, `hal32/design.md` 24, the same layers with `BlendDither` 4 for
+comparison, and, only here, what a blended value becomes in R5G6B5:
+black with ONE, ONE, all levels with SRCALPHA, INVSRCALPHA, with ONE,
+ONE and with ONE, INVSRCALPHA against the rules it could follow),
+`zundef`, `pal`: P8 textures on the DX7, DX6 and DX5 interfaces at 32
+and 16 bpp (the caps, a palette change and another palette between
+draws, 32 textures on one palette, a Lock, Blts, a mip chain, LINEAR
+between entries, a colour key, alpha palettes, a managed texture).
+`palanim`: the palette-animation bound of
+`docs/history/plans/paletted.md` 6, timed, only when named. `backfill`,
+only when named: colour fills onto a DX7 flip chain's back buffer that
 Direct3D draws into, whole and in part, under and over a triangle and
 over a Lock's writes, at 640x480 with 32 and 16 bpp, each frame flipped
 and the front read back (`hal32/design.md` 13). `edges`: the picture's
 edges at 1x and every forced level through interfaces 7, 3 and 2 at 32
 and 16 bpp (`hal32/design.md` 15, "The first column and row"), a part of
-`fsaa` too. `fs16` and
-`palprobe` (probes: what reaches the HAL, checks as notes). `entries`:
-GetInfo, SetRenderTarget and the clears of the DX7, DX6, DX5 and DX3
-interfaces, each clear read back. `exitlive`: a DX7 device left alive at
-ExitProcess (DDHELP's ContextDestroyAll).
+`fsaa` too. `fs16` and `palprobe` (probes: what reaches the HAL, checks
+as notes). `entries`: GetInfo, SetRenderTarget and the clears of the
+DX7, DX6, DX5 and DX3 interfaces, each clear read back. `exitlive`: a
+DX7 device left alive at ExitProcess (DDHELP's ContextDestroyAll).
 
 **The 16-bit Z scenes.** `legacy`'s 16-bit Z scenes judge the HAL's
 scaled 24-bit buffer (`hal32/design.md` 14, "The 24-bit buffer"). On
@@ -776,31 +787,45 @@ depth fill scenes failed ([history/plans/z24.md](history/plans/z24.md) section 5
 
 #### 3.2.3 `d3d8test`
 
-**What it checks.** the DX8 path: caps and formats as an application sees
-them, user-memory / vertex-buffer / indexed draws, vertex declarations
-over streams, state blocks, blend ops, the colour write mask, DX8 filters,
-vs 1.1 and ps 1.1-1.4 scenes (shaders assembled at build time), a Clear in
-each half's viewport after drawing in the other half, XYZRHW depths
-beyond the viewport's MaxZ (Wine's `depth_clamp_test`), user clip planes
-behind a vs (clip space), fog after a shader, anisotropy, FSAA (forced and
+**What it checks.** the DX8 path: caps and formats as an application
+sees them, user-memory / vertex-buffer / indexed draws, vertex
+declarations over streams, state blocks, blend ops, the colour write
+mask, DX8 filters, vs 1.1 and ps 1.1-1.4 scenes (shaders assembled at
+build time), a Clear in each half's viewport after drawing in the other
+half, XYZRHW depths beyond the viewport's MaxZ (Wine's
+`depth_clamp_test`), user clip planes behind a vs (clip space), fog
+after a shader, the dither of blended layers behind a ps 1.1, textures
+released while the card still draws with them (two new ones, and 16
+whose vertices go round the vertex ring), anisotropy, FSAA (forced and
 explicit, MULTISAMPLEMASK, rectangles over the screen's top row and left
-column at the full colour), ZBIAS, limits (4096x4096 textures,
-MaxTextureRepeat), many textures (3000 live ones drawn twice, more than
-the 2047 TIC entries, and 64 MB of texture copies in a GPU budget capped
-at 48 MB), point sprites, Present rates, a lockable back buffer read
-every frame into a texture at 1024x768x32 (the locks' pixels and
-rectangle, writes through a lock kept, frames a second with READONLY
+column at the full colour), ZBIAS, limits
+(4096x4096 textures, MaxTextureRepeat, textures and render target
+textures whose sizes are no powers of two, in 32 and 16 bits), many
+textures (3000 live ones drawn twice, more than the 2046 TIC entries,
+and 64 MB of texture copies in a GPU budget capped at 48 MB), volume
+textures (every slice and level of each format and of extreme sizes,
+filtering between slices and between mip levels, addressing in the third
+direction, LockBox, UpdateTexture, two volumes in a shader, more of them
+than the budget holds), point sprites, Present rates, a lockable back
+buffer read every frame into a texture at 1024x768x32 (the locks' pixels
+and rectangle, writes through a lock kept, frames a second with READONLY
 and with writable locks), Max Payne 2's logo videos (six textures given
 a whole new picture through UpdateTexture or a managed texture's lock
 and drawn every frame, with and without 4x multisampling, over a D24S8
 buffer never cleared in memory that held set bits, every fourth of 240
 frames read back whole), a new full-screen chain at 1024x768 and one
-after a Reset black before the first draw over buffers an earlier
-device left magenta (one back buffer, two, one with 4x, the front read
-before and after each Present without a draw, and a back buffer written
-through a lock before its first Present kept), a full-screen device's
-exit (judged by whether its last unpresented draws stay off the
-repainted desktop).
+after a Reset black before the first draw over buffers an earlier device
+left magenta (one back buffer, two, one with 4x, the front read before
+and after each Present without a draw, and a back buffer written through
+a lock before its first Present kept), a full-screen device's exit
+(judged by whether its last unpresented draws stay off the repainted
+desktop).
+
+**The released textures.** The scene with two new textures catches a
+driver that gives their memory back too early: there all its 16384
+pixels are wrong and the log has a trapped read (the GTS 250,
+2027-01-01). The scene with 16 textures passes on that driver too, so
+its pass proves nothing about the fault.
 
 **Arguments.** none: everything, `fsaa`, `aniso`, `limits`, `textures`,
 `present`, `trails`, `video`, `stale`, `exit`, `p8` (P8 textures, with
@@ -949,8 +974,9 @@ the 24 generic ones after), `ChoosePixelFormat`'s picks for the games'
 requests, a context on each format whose bits are the descriptor's, the
 raster scenes on format 2, what `wglGetProcAddress` and `wglShareLists`
 reach. `swap`: four coloured quarters, `SwapBuffers`, the window's pixels
-on the screen read through GDI (also `swap:NAME`: first, covered, move,
-resize, front, interval, mode, gamma, dropped). `wgl` (or `wgl:NAME`, the
+on the screen read through GDI with the pointer moved out of the way (also
+`swap:NAME`: first, covered, move, resize, iconic, front, interval, mode,
+gamma, dropped). `wgl` (or `wgl:NAME`, the
 pointers taken under a dummy window's context, deleted before the calls):
 `strings` (both functions, the string's form, NULL for no DC, with a
 context, with none, after the last one went, `GL_EXTENSIONS` with
@@ -1061,7 +1087,10 @@ header, maker, checksum, descriptors), sets no mode.
 VBE mode with the linear framebuffer at PhysBasePtr, colour bars drawn and
 read back (`tools/dos/README.md`).
 
-**Arguments.** `[seconds] [mode]`.
+**Arguments.** `[seconds] [mode]`, the mode in hex: 111 is 640x480x16, 112
+640x480x32, 114 800x600x16. In the VM type it at a full-screen prompt: a
+program that Windows starts in a window can die at its end
+(`docs/environment.md` 5.7).
 
 #### 3.2.17 `HELLO.EXE` (`make -C tools/win98 hello-test`)
 
@@ -1480,7 +1509,7 @@ Alt-Enter (640x480x16), windowed the desktop.
 
 ### 4.2 Games
 
-`GAMES.md` lists every title with its result, `tests/games.md` how to
+`GAMES.md` lists every tested title, `tests/games.md` how to
 handle each in a test run, and `docs/software.md` what each game does and
 needs. Games live on the games disk (E:), CD images go in through `VM_CD` or `hmp change`
 (data tracks only). Per-game handling learnt in the VM (options files,
@@ -1612,10 +1641,8 @@ What is most likely to differ on real hardware is listed in
 ## 8. What a good run looks like
 
 A run passes with 0 failures, whatever its count. The counts tell you
-that it was complete. They are those of version 0.13.0 and grow when
-checks are added. They were the same on the GeForce GTS 250 and the
-8800 GT. Older runs are in
-[history/test-records-2026-12.md](history/test-records-2026-12.md).
+that it was complete, and they grow when checks are added. Older runs
+are in [history/test-records-2026-12.md](history/test-records-2026-12.md).
 
 ### 8.1 On the host and on the card
 
@@ -1641,20 +1668,22 @@ has a FAULT or an `[E]` line.
 
 | Program | What it gives |
 | --- | --- |
-| `ddtest` | 281 lines |
-| `d3dtest` | 355 lines |
-| `d3dtest legacy` | 162 lines |
-| `d3dtest fog`, `zundef` | 27 and 5 lines |
+| `ddtest` | 356 lines |
+| `d3dtest` | 382 lines |
+| `d3dtest legacy` | 185 lines |
+| `d3dtest fog`, `zundef` | 35 and 5 lines |
 | `d3dtest pal`, `backfill` | 215 and 46 lines |
 | `d3dtest palanim` | 11 lines, less than 4 ms more a frame with the palette changed every frame |
-| `d3d8test` | 407 lines, 0 known failures |
+| `d3d8test` | 689 lines, 0 known failures |
 | `d3d8test fsaa` | 174 lines |
 | `d3d8test p8` | 56 lines |
+| `d3d8test volume` | 171 lines |
 | `d3d8test textures`, `trails`, `video`, `stale` | 47, 12, 14 and 21 lines |
 | `gammatest` | 341 lines, 0 skips |
 | `gltest` | 7790 checks |
 | `gltest bpp=16` | 7788 checks |
 | `gltest` with `PalTextures` = 0 | 7541 checks |
+| `gltest swap` | 175 checks, 169 on the VESA fallback, which has no gamma ramp |
 | `gltest palspeed` | 22 checks, less than 4 ms more a frame |
 
 `ddtest` and `gammatest` can come out one line short: a line of the

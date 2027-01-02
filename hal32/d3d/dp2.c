@@ -906,7 +906,6 @@ static void execute8(const D3DHAL_DP2COMMAND *c, D3DCTX *ctx)
         break;
     case D3DDP2OP_DRAWRECTPATCH:
     case D3DDP2OP_DRAWTRIPATCH:
-    case D3DDP2OP_VOLUMEBLT:
         note8(ctx, opname(c->bCommand), c->bCommand, n);
         break;
     default:                            /* ADDDIRTYRECT/BOX: nothing to do */
@@ -969,6 +968,14 @@ static void execute(const D3DHAL_DP2COMMAND *c, D3DCTX *ctx)
         d3d_draw_flush(ctx);            /* draws before it sample the old texels */
         PROF_PUSH(PC_CPUCOPY);
         for (i = 0; i < c->wStateCount; i++) d3dtex_blt(ctx, (const D3DHAL_DP2TEXBLT *)p + i);
+        PROF_POP(PC_CPUCOPY);
+        break;
+    }
+    case D3DDP2OP_VOLUMEBLT: {
+        DWORD i;
+        d3d_draw_flush(ctx);
+        PROF_PUSH(PC_CPUCOPY);
+        for (i = 0; i < c->wStateCount; i++) d3dtex_volume_blt(ctx, (const D3DHAL_DP2VOLUMEBLT *)p + i);
         PROF_POP(PC_CPUCOPY);
         break;
     }

@@ -3,7 +3,7 @@
 Here you find what each game, benchmark and sample program does on
 W98NV50: how it draws, what it asks of the driver, the driver changes it
 caused, its measured scores, and the bugs that are its own. The list of
-titles with their results is [GAMES.md](../GAMES.md). How to start and
+tested titles is [GAMES.md](../GAMES.md). How to start and
 steer each title in a test run is [tests/games.md](../tests/games.md),
 the SDK samples one by one are in
 [tests/sdk/README.md](../tests/sdk/README.md). How the DirectX runtime
@@ -56,7 +56,7 @@ vertical blank it scores about 4310.
 - **More than 4096 surface handles at once** (mip levels count). A
   release names only the top surface, and video-memory surfaces get no
   release at all. The HAL frees an entry with its top surface and on
-  DestroySurface, in a table of 16384.
+  DestroySurface (`hal32/design.md` section 11).
 - **Vertex spikes on the monks**: the G92's vertex fetch keeps data
   across draws, so the HAL sends `VERTEX_ARRAY_FLUSH` after every copy
   into its vertex ring.
@@ -377,6 +377,31 @@ on it holds its vsync limit: 59.9 frames a second in every ten-second
 stretch of a session's log, with the HAL's line "Lock of a 1024x768
 render target ... through a copy in system memory (3072 KB)" (a
 GeForce GTS 250, 2026-12-18).
+
+### Halo: Combat Evolved (1.0.10)
+
+A DirectX 9 game that draws with vs 1.1 and ps 1.1 to 1.4 here. It plays
+at 1024x768 with every setting it offers up, 55 frames a second on
+average on the PC with the GeForce GTS 250 (2026-12-29). Its `-timedemo` gives 94
+on the one with the GeForce 8800 GT, particles off (2027-01-01).
+
+- **At start** it makes a render target texture of the screen's size.
+  Without `D3DPTEXTURECAPS_NONPOW2CONDITIONAL` it stops with "video
+  driver is known to have serious issues".
+- **Dynamic lights** (gunfire on a wall) use a cube map and a volume
+  texture next to two 2D ones, **energy shields** two volumes of noise.
+  Without volume textures it leaves those stages empty.
+- **`config.txt`** in its folder has rules by card and driver version.
+  The card falls under NVIDIA's unknown ones, and a version below
+  NVIDIA's 4.14.10.4467 brings workarounds for old drivers. It runs with
+  the file as shipped.
+- **"Decals"** in its video settings is greyed out at "No" unless
+  RasterCaps has `D3DPRASTERCAPS_DEPTHBIAS` or `SLOPESCALEDEPTHBIAS`.
+  The DirectX 9 runtime takes both away from a driver of DirectX 8 level
+  (`docs/ddi/runtime.md` section 8). The game sets each of the two render
+  states only where its cap is there, by SetRenderState and never in a
+  state block. Its values, from `config.txt`: bias -0.000055 and slope
+  -2.0 for decals, -0.000005 and -2.0 for transparent ones.
 
 ### Homeworld demo
 
@@ -858,6 +883,17 @@ It uses no P8 textures.
   ([hal32/design.md](../hal32/design.md) 24, "Table fog without a
   projection").
 - **As a test**: the demo's mission is foggy from its first window on.
+- **Its clouds are blended layers** over the sky: A4R4G4B4 textures with
+  SRCALPHA, INVSRCALPHA and DITHERENABLE, into a 16-bit target. The
+  driver carries the dither through that blend
+  ([hal32/design.md](../hal32/design.md) 24, "Dither"). In the sky of
+  mission 14 at 1024x768 at most 0.3 % of the steps between 4x4 blocks,
+  8 pixels apart, then reach half a level. With `BlendDither` 4, the
+  plain dither, 1 to 8 % do (the GTS 250, 2027-01-01).
+- **The full game** draws right as well (mission 11, the 8800 GT,
+  2027-01-01). Its map is a change of resolution: 640x480x16 from
+  1024x768x16 in play, and back, each time with the desktop's mode in
+  between. Open and close it to see what shows between two modes.
 
 ### Unreal Special Edition demo
 
@@ -870,8 +906,12 @@ SGL, no Direct3D and no OpenGL. **Needs**: DirectDraw.
 - **Through Glide** with dgVoodoo 1.50 Beta2 (`GAMES.md` has the setup)
   it draws through one DX7 context at 1024x768x16 and looks right. The
   wrapper refuses forced antialiasing.
-- **Quitting it through Glide** ends in "illegal operation"
-  ([open-points.md](open-points.md)).
+- **It starts at 512x384**, which the driver does not offer. The wrapper
+  fails then, and the game stops with "Assertion failed: CacheItems!=NULL".
+- **Quitting it through Glide** ends in "illegal operation" in
+  KERNEL32.DLL. The wrapper's `grSstWinClose` sends a message to its
+  window, whose handler calls `grSstWinClose` again, until the stack is
+  full (23619 rounds on the stack, the VM). The driver is not in the chain.
 
 ### Unreal Tournament (GOTY)
 
@@ -996,8 +1036,8 @@ without them).
 - **With vs 1.1 advertised it takes hardware T&L, not vertex shaders**:
   DX8 vertex declarations without code and the HAL's fixed-function
   vertex programs. It creates its own ps 1.1 pixel shaders (up to 73
-  instructions). The program cache fills up and starts again
-  (`docs/open-points.md` "The program cache starts again as a whole").
+  instructions). A match with bots needs more than 270 programs (the
+  program cache, `hal32/design.md` section 22).
   Without vertex shaders offered it uses software vertex processing.
 - **Frame rates**: the fly-by on Antalus 249 to 250 fps, the botmatch
   with 12 bots 131 to 136 (a GTS 250, the VM, 2026-11-16), the fly-by
@@ -1531,9 +1571,9 @@ HAL device unless noted.
 
 ### DirectX 8.1 SDK: Direct3D samples
 
-All 34 run, every one on the HAL but VolumeTexture and RTPatch, which
-offer the reference rasterizer for features not advertised (the VM,
-2026-11-07 to 2026-12-03), the SDK's prebuilt samples on their
+All 34 run, every one on the HAL but RTPatch, which offers the
+reference rasterizer for patches, not advertised (the VM, 2026-11-07 to
+2026-12-29), the SDK's prebuilt samples on their
 default windowed 400x300x32 device.
 
 - **CD3DFont** (in every sample) records a state block and applies two
@@ -1553,8 +1593,8 @@ default windowed 400x300x32 device.
   and draw what they say).
 - **VolumeFog** needs A8R8G8B8 as a render-target format.
 - **EnhancedMesh** without tessellation (N-patches not advertised).
-  **VolumeTexture** and **RTPatch**: volume textures and patches not
-  advertised.
+  **RTPatch**: patches not advertised.
+- **VolumeTexture** on "HAL (hw vp)": the stack of coloured slices.
 
 ### DirectX 9 SDK samples
 

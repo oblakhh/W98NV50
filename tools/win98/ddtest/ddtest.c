@@ -35,10 +35,15 @@
  *   without releasing its surfaces and textures, by ExitProcess and by
  *   TerminateProcess; video memory and the VxD's buffers come back
  *   (test_reclaim below).
+ * Many (also alone as "ddtest many", "ddtest many full"): 5000 surfaces
+ *   at once, as the levels of 1000 textures (test_many below).
  * Exclkill (alone as "ddtest exclkill", not in the suite): a full-screen
  *   child killed with its flip chain on display, then a second start;
  *   what the display, the mode and the second start show (test_exclkill
  *   below).
+ * Background (alone as "ddtest background", not in the suite): a windowed
+ *   program goes on while the tester runs a full-screen DOS program
+ *   (test_background below).
  * T3 (vsync, also alone as "ddtest vsync"): the flip rate at 640x480x16
  *   for each vsync / frame-limit setting (set through the VxD) and
  *   DDFLIP_NOVSYNC / DDFLIP_INTERVALn, against the refresh on the line
@@ -1157,6 +1162,101 @@ static void test_surfaces(LPDIRECTDRAW dd, LPDIRECTDRAW2 dd2)
     test_blt_to_screen(dd);
     test_primary_source(dd);
     test_bltcheck(dd);
+}
+
+/* ---------------------------------------------------------------- many
+ * More surfaces than the 4096 the HAL had records for: 1000 textures of
+ * 16x16x32 with 5 levels through IDirectDraw7 (each level a surface, a
+ * surface handle and 4 KB), every level written when it is made and read
+ * when all are there, then released in the order they were made. The times
+ * of the first and the last 250 show whether the HAL's tables slow down
+ * as they fill. `ddtest many full` goes on until CreateSurface refuses. */
+#define MANY_LEVELS 5
+#define MANY_MAX    3400
+static LPDIRECTDRAWSURFACE7 many_t[MANY_MAX];
+
+/* level l's words written (or compared): the wrong ones, ~0 when a level
+ * is missing or not locked */
+static DWORD many_rw(LPDIRECTDRAWSURFACE7 top, DWORD i, BOOL write)
+{
+    LPDIRECTDRAWSURFACE7 s = top, n;
+    DWORD l, x, y, bad = 0;
+    IDirectDrawSurface7_AddRef(s);
+    for (l = 0; l < MANY_LEVELS; l++) {
+        DDSURFACEDESC2 sd;
+        DDSCAPS2 caps;
+        ZeroMemory(&sd, sizeof sd);
+        sd.dwSize = sizeof sd;
+        if (FAILED(IDirectDrawSurface7_Lock(s, NULL, &sd, DDLOCK_WAIT, NULL))) { bad = ~0ul; break; }
+        for (y = 0; y < sd.dwHeight; y++) {
+            volatile DWORD *p = (volatile DWORD *)((BYTE *)sd.lpSurface + y * sd.lPitch);
+            for (x = 0; x < sd.dwWidth; x++) {
+                DWORD v = i << 11 | l << 8 | (y << 4 | x);
+                if (write) p[x] = v;
+                else if (p[x] != v) bad++;
+            }
+        }
+        IDirectDrawSurface7_Unlock(s, NULL);
+        if (l + 1 == MANY_LEVELS) break;
+        ZeroMemory(&caps, sizeof caps);
+        caps.dwCaps = DDSCAPS_TEXTURE | DDSCAPS_MIPMAP;
+        if (FAILED(IDirectDrawSurface7_GetAttachedSurface(s, &caps, &n))) { bad = ~0ul; break; }
+        IDirectDrawSurface7_Release(s);
+        s = n;
+    }
+    IDirectDrawSurface7_Release(s);
+    return bad;
+}
+
+static void test_many(LPDIRECTDRAW dd, LPDIRECTDRAW2 dd2, BOOL full)
+{
+    LPDIRECTDRAW7 dd7 = NULL;
+    DWORD total, free0, free1, free2, want = full ? MANY_MAX : 1000, made, i, bad = 0, lost = 0, t0, run = 0,
+          t[2] = { 0, 0 }, f[2] = { 0, 0 };
+    HRESULT hr;
+    char what[240];
+    hr = IDirectDraw_QueryInterface(dd, &IID_IDirectDraw7, (void **)&dd7);
+    if (FAILED(hr)) { check(FALSE, "many: IDirectDraw7", hr); return; }
+    vidmem(dd2, &total, &free0);
+    for (made = 0; made < want; made++) {
+        DDSURFACEDESC2 sd;
+        DWORD b;
+        ZeroMemory(&sd, sizeof sd);
+        sd.dwSize = sizeof sd;
+        sd.dwFlags = DDSD_CAPS | DDSD_WIDTH | DDSD_HEIGHT | DDSD_PIXELFORMAT | DDSD_MIPMAPCOUNT;
+        sd.ddsCaps.dwCaps = DDSCAPS_TEXTURE | DDSCAPS_MIPMAP | DDSCAPS_COMPLEX | DDSCAPS_VIDEOMEMORY;
+        sd.dwWidth = sd.dwHeight = 1 << (MANY_LEVELS - 1);
+        sd.dwMipMapCount = MANY_LEVELS;
+        pixfmt(&sd.ddpfPixelFormat, 32);
+        t0 = GetTickCount();
+        hr = IDirectDraw7_CreateSurface(dd7, &sd, &many_t[made], NULL);
+        if (FAILED(hr)) break;
+        t0 = GetTickCount() - t0;
+        run = made % 250 ? run + t0 : t0;
+        if (made % 250 == 249) t[made > 249] = run;
+        if ((b = many_rw(many_t[made], made, TRUE)) != 0) lost++;
+    }
+    vidmem(dd2, &total, &free1);
+    for (i = 0; i < made; i++) {
+        DWORD b = many_rw(many_t[i], i, FALSE);
+        if (b == ~0ul) lost++;
+        else bad += b;
+    }
+    for (i = 0; i < made; i++) {
+        t0 = GetTickCount();
+        IDirectDrawSurface7_Release(many_t[i]);
+        t0 = GetTickCount() - t0;
+        run = i % 250 ? run + t0 : t0;
+        if (i % 250 == 249) f[i > 249] = run;
+    }
+    vidmem(dd2, &total, &free2);
+    say("info: many: 250 textures of %u levels: made in %lu ms first, %lu ms last; released in %lu ms first, %lu ms last",
+        MANY_LEVELS, t[0], t[1], f[0], f[1]);
+    wsprintfA(what, "many: %lu textures, %lu surfaces: %lu levels' words wrong, %lu textures not locked; free %lu KB -> %lu "
+              "KB -> %lu KB", made, made * MANY_LEVELS, bad, lost, free0 >> 10, free1 >> 10, free2 >> 10);
+    check((full ? made * MANY_LEVELS > 16000 && hr == DDERR_OUTOFVIDEOMEMORY : made == want) && !bad && !lost &&
+          free1 < free0 && free2 == free0, what, hr);
+    IDirectDraw7_Release(dd7);
 }
 
 /* ---------------------------------------------------------------- flip */
@@ -2904,6 +3004,115 @@ static void test_vsync_blt(LPDIRECTDRAW dd, HWND wnd)
     settings_restore();
 }
 
+/* ---------------------------------------------------------------- background
+ * A windowed program that goes on while a full-screen DOS program has the
+ * display (alone as "ddtest background"; the DOS program is the tester's,
+ * docs/testing.md 3.2.1). BG_N surfaces of 512x512 fill the video memory
+ * after the desktop, which is what a DOS game's VBE mode clears. For
+ * BG_MS every surface in turn is, while it is not lost, blitted into the
+ * window and read back: bytes that changed under a surface DirectDraw does
+ * not call lost are a failure, and so is a call that fails for another
+ * reason than the loss or DDERR_SURFACEBUSY, DirectDraw's answer while the
+ * desktop is away. A lost one is restored as soon as that works,
+ * filled again and checked from then on. */
+#define BG_N 12
+#define BG_MS 60000u
+
+static DWORD bg_wrong(LPDIRECTDRAWSURFACE s, DWORD seed, HRESULT *hr)   /* every 31st row: reads of video memory are slow */
+{
+    DDSURFACEDESC sd;
+    DWORD x, y, row, bad = 0;
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    *hr = IDirectDrawSurface_Lock(s, NULL, &sd, DDLOCK_WAIT | DDLOCK_READONLY, NULL);
+    if (FAILED(*hr)) return 0;
+    row = sd.dwWidth * (sd.ddpfPixelFormat.dwRGBBitCount / 8);
+    for (y = 0; y < sd.dwHeight; y += 31) {
+        const BYTE *p = (const BYTE *)sd.lpSurface + y * sd.lPitch;
+        for (x = 0; x < row; x++)
+            if (p[x] != byte_at(x, y, seed)) bad++;
+    }
+    IDirectDrawSurface_Unlock(s, NULL);
+    return bad;
+}
+
+static void test_background(LPDIRECTDRAW dd, HWND wnd)
+{
+    LPDIRECTDRAWSURFACE prim = NULL, s[BG_N];
+    LPDIRECTDRAWCLIPPER clip = NULL;
+    DDSURFACEDESC sd;
+    DWORD i, t0, n = 0, blts = 0, looks = 0, losses = 0, back = 0, wrong = 0, refused = 0, busy = 0, other = 0, lo = ~0u, hi = 0;
+    BOOL lost[BG_N], all = TRUE;
+    HRESULT hr, first = 0;
+    RECT r = { 300, 200, 556, 456 };
+
+    ZeroMemory(s, sizeof s);
+    ZeroMemory(lost, sizeof lost);
+    SetWindowPos(wnd, HWND_TOPMOST, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_SHOWWINDOW);
+    settle(wnd, FALSE);
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    sd.dwFlags = DDSD_CAPS;
+    sd.ddsCaps.dwCaps = DDSCAPS_PRIMARYSURFACE;
+    hr = IDirectDraw_CreateSurface(dd, &sd, &prim, NULL);
+    check(SUCCEEDED(hr), "background: the primary", hr);
+    if (FAILED(hr)) return;
+    hr = IDirectDraw_CreateClipper(dd, 0, &clip, NULL);
+    if (SUCCEEDED(hr)) hr = IDirectDrawClipper_SetHWnd(clip, 0, wnd);
+    if (SUCCEEDED(hr)) hr = IDirectDrawSurface_SetClipper(prim, clip);
+    check(SUCCEEDED(hr), "background: the window's clipper", hr);
+    for (i = 0; i < BG_N; i++) {
+        hr = make_surface(dd, 512, 512, 0, &s[i]);
+        if (FAILED(hr)) { all = FALSE; first = hr; continue; }
+        bytes(s[i], i * 17 + 1, TRUE, &sd, &hr);
+        if ((DWORD)surf_ptr(s[i]) - fb_lin < lo) lo = (DWORD)surf_ptr(s[i]) - fb_lin;
+        if ((DWORD)surf_ptr(s[i]) - fb_lin > hi) hi = (DWORD)surf_ptr(s[i]) - fb_lin;
+    }
+    check(all, "background: the surfaces", first);
+    say("background: %d surfaces at VRAM %lx to %lx; start the DOS program now, %lu s", BG_N, lo, hi + 512 * 512, BG_MS / 1000);
+    first = 0;
+    for (t0 = GetTickCount(); GetTickCount() - t0 < BG_MS; n++) {
+        MSG m;
+        while (PeekMessageA(&m, NULL, 0, 0, PM_REMOVE)) DispatchMessageA(&m);
+        i = n % BG_N;
+        if (s[i]) {
+            if (IDirectDrawSurface_IsLost(prim) == DDERR_SURFACELOST) IDirectDrawSurface_Restore(prim);
+            if (IDirectDrawSurface_IsLost(s[i]) == DDERR_SURFACELOST) {
+                if (!lost[i]) {
+                    lost[i] = TRUE;
+                    if (!losses++) say("background: %lu ms: the first surface is lost", GetTickCount() - t0);
+                }
+                hr = IDirectDrawSurface_Restore(s[i]);
+                if (SUCCEEDED(hr)) bytes(s[i], i * 17 + 1, TRUE, &sd, &hr);
+                if (SUCCEEDED(hr)) {
+                    lost[i] = FALSE;
+                    if (!back++) say("background: %lu ms: the first surface is restored", GetTickCount() - t0);
+                } else refused++;
+            } else {
+                DWORD bad = bg_wrong(s[i], i * 17 + 1, &hr);
+                if (SUCCEEDED(hr)) looks++;
+                if (bad && !wrong++) say("background: %lu ms: surface %lu, not lost, has %lu wrong bytes", GetTickCount() - t0, i, bad);
+                if (SUCCEEDED(hr)) hr = IDirectDrawSurface_Blt(prim, &r, s[i], NULL, DDBLT_WAIT, NULL);
+                if (SUCCEEDED(hr)) blts++;
+                else if (hr == DDERR_SURFACEBUSY) busy++;
+                else if (hr != DDERR_SURFACELOST && !other++) first = hr;
+            }
+        }
+        Sleep(10);
+    }
+    say("background: %lu Blts, %lu looks; busy %lu times, lost %lu, restored %lu, Restore refused %lu times", blts, looks, busy, losses, back, refused);
+    check(wrong == 0, "background: no surface changed without being lost", 0);
+    check(other == 0, "background: no call failed but for the loss or the display being away", first);
+    check(losses != 0, "background: a DOS program took the display", 0);
+    for (i = 0, all = TRUE; i < BG_N; i++)
+        if (!s[i] || lost[i] || bg_wrong(s[i], i * 17 + 1, &hr) || FAILED(hr)) all = FALSE;
+    check(all, "background: at the end every surface is there and right", 0);
+    for (i = 0; i < BG_N; i++) if (s[i]) IDirectDrawSurface_Release(s[i]);
+    if (clip) IDirectDrawClipper_Release(clip);
+    IDirectDrawSurface_Release(prim);
+    SetWindowPos(wnd, NULL, 0, 0, 1, 1, SWP_NOZORDER);
+}
+
 /* ---------------------------------------------------------------- exclkill
  * A full-screen DirectDraw program killed (docs/ddi/runtime.md section 2,
  * "DDHELP cleans up after a killed full-screen DirectDraw application").
@@ -3301,8 +3510,17 @@ void __stdcall start(void)
         test_vsync_blt(dd, wnd);
         goto out;
     }
+    if (ends_with("background")) {
+        vxd_open();
+        test_background(dd, wnd);
+        goto out;
+    }
     if (reclaim) {
         test_reclaim(dd2);
+        goto out;
+    }
+    if (ends_with("many") || ends_with("many full")) {
+        test_many(dd, dd2, ends_with("full"));
         goto out;
     }
     if (gdi16) {
@@ -3352,6 +3570,7 @@ void __stdcall start(void)
     }
     test_primary(dd);
     test_surfaces(dd, dd2);
+    if (!desktop_only) test_many(dd, dd2, FALSE);
     if (!desktop_only) test_reclaim(dd2);
     if (!desktop_only) {
         /* the flip checks assume the default vsync and frame limit (T3) */

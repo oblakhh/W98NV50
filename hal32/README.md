@@ -37,6 +37,7 @@ is in `docs/architecture.md` (sections 5 to 7).
 | `vxd.c` | per-process VxD handles, `vxd_call`, `hal_enter`/`hal_leave`, the HAL lock's use (`hal_recover`, `hal_leave_fault`, LockCensus), the settings and a game's own ones over them, the census of ended processes (`hal_gone_poll`) |
 | `games.h` | the lookup of a program's own settings in the registry, shared with nv50gl.dll |
 | `lock.h` | the HAL lock, header only over six hooks |
+| `slots.h` | which part of a large table is in use: the surface, texture and handle records |
 | `guard.c`, `seh.h` | the frame around every entry: `hal_call`, the trampoline, the fault handler's stages, `SehOff`, fault injection |
 | `hal.h` | internals shared by the source files. `HAL_ENTRY` |
 | `surface.c` | CreateSurface, DestroySurface, Lock, GetAvailDriverMemory, the two VRAM budgets |
@@ -60,7 +61,7 @@ is in `docs/architecture.md` (sections 5 to 7).
 | `d3d/shader.c` | DX8 vertex and pixel shader tokens |
 | `d3d/legacy.c`, `d3d/legacy.h` | DX5/DX6 texture render states mapped to stage 0 |
 | `d3d/d3d.h` | the Direct3D part's internals, PsDebug's bits |
-| `d3d/hidx.h`, `hown.h`, `idx.h`, `vtx.h`, `sb.h`, `zconv.h`, `zconv24.h`, `zbias.h`, `texconv.h` | header-only pieces free of Windows types: the handle hash, handle ownership, SSE2 index work, vertex copies, the state-block arena, the Z conversion, the scaled 24-bit Z buffer's conversions, ZBIAS's polygon offset, texel conversions |
+| `d3d/hidx.h`, `hown.h`, `idx.h`, `vtx.h`, `sb.h`, `zconv.h`, `zconv24.h`, `zbias.h`, `dblend.h`, `texconv.h` | header-only pieces free of Windows types: the handle hash, handle ownership, SSE2 index work, vertex copies, the state-block arena, the Z conversion, the scaled 24-bit Z buffer's conversions, ZBIAS's polygon offset, which blended draws carry the dither through the blend, texel conversions |
 | `ddi/` | the Win9x DirectDraw/Direct3D DDI declarations (`dx9ddi.h` and the files it includes), written for this project. Provenance in `ddi/SOURCES.md`, coverage in `docs/ddi/headers.md` |
 | `tests/` | host tests of the header-only pieces (below) |
 
@@ -86,8 +87,8 @@ of a `FAULT` line into a function.
   with pthreads and fake hooks: exclusion with four threads, nesting,
   the abandon rule, dead owners, the 3 s line, the 10 s takeover),
   `test_seh` (the exception handler's stage machine), `test_sb` (the
-  state-block arena), `test_hidx`, `test_hown`, `test_idx`, `test_vtx`,
-  `test_zconv`, `test_zconv24`, `test_zbias`, `test_z16rows`, `test_texconv`, `test_legacy`, and `test_texmap`
+  state-block arena), `test_hidx`, `test_slots`, `test_hown`, `test_idx`, `test_vtx`,
+  `test_zconv`, `test_zconv24`, `test_zbias`, `test_dblend`, `test_z16rows`, `test_texconv`, `test_legacy`, and `test_texmap`
   (texture.c's layouts, TIC and TSC words and zpass.c's depth entries,
   word for word against the outputs of the code before
   `pushbuf/g3d_tex.c` took them over, with their digests. `tex_old.h` is
@@ -115,6 +116,7 @@ here: they come from the driver tab or `nvset` through the VxD.
 | `Profile` | the CPU-time profile: 1 = on, 500 or more = on with that interval in ms | every ContextCreate | `design.md` "Profile" |
 | `PsDebug` | bisecting aids for ps 1.4 programs, samplers and point rules | every ContextCreate | `design.md` "PsDebug" |
 | `TaaVariant` | transparency antialiasing's variant, for comparison and debugging (the tab has no control for it): absent, 0 and every value not named here the default (alpha to coverage of the alpha sharpened with its width from the derivatives), 2 alpha to coverage of the plain alpha, 3 the sharpened alpha with its width in bits 8-15 (1..254 a constant k, 0 and 255 the derivatives). nv50gl.dll reads the same value | every ContextCreate | `design.md` section 15 |
+| `BlendDither` | 4: blended draws into a 16-bit target dither their colour alone, not the blend. For comparison, and as a way back | every ContextCreate | `design.md` section 24, "Dither" |
 | `LogTo` | where the log goes. The VxD's switch, which the HAL's log follows | by the VxD at load | `vxd/design.md` section 7 |
 | `LockOff` | 1: no HAL lock (the detector of before it) | DriverInit, ContextCreate | `design.md` section 3 |
 | `LockHoldMs` | each outermost CreateSurfaceEx stays inside n ms | DriverInit, ContextCreate | `design.md` section 3 |

@@ -206,6 +206,7 @@ Derived from it at build time:
 | `nv50core.vxd` | its first log line (`nv50core.vxd x.y.z: static, api ...`) and the DDB's device version (major and minor, `vxd/vxd.h`) |
 | `nv50.drv` | its version resource (`drv16/version.h`, `res/display.rcv`, FILEVERSION x.y.z.0) and `DriverInit`'s first log line |
 | `nv50hal.dll`, `nv50gl.dll`, `nv50cpl.dll` | a version resource each, built by windres (`hal32/version.rc`, included by `hal32/nv50hal.rc`, `gl32/nv50gl.rc` and `tab32/nv50cpl.rc`), and their first log lines (the HAL's `DLL attach`, the ICD's `loaded at`, the tabs' `loaded in`) |
+| games | `nv50hal.dll`'s FILEVERSION is 10+x.y.z.0 (`hal32/nv50hal.rc`): Direct3D and DirectDraw report it as the driver's version, and games compare it with NVIDIA's (4.x to 6.x) |
 | the GeForce tab | About's first line (`W98NV50 x.y.z`) |
 | `nv50gl.dll` | `GL_VERSION` (`1.4.0 W98NV50 x.y.z`, `gl/caps.c`), with `GL_VENDOR` (`W98NV50`) and `GL_RENDERER` (`W98NV50 GeForce GTS 250 (NV92)`, on the 8800 GT `W98NV50 GeForce 8800 GT (NV92)`), which games print in their console |
 | `nvlog.exe` | the header line of `NVLOG.TXT` (`nvlog: W98NV50 driver log, read ... by nvlog x.y.z`) |
@@ -435,8 +436,9 @@ from every change that users notice.
    It sets the numbers in `core/include/nv50core/version.h` and in the
    INF's `DriverVer`, puts a new section on top of `RELEASE-NOTES.md` and
    the date behind the old one's heading. It commits nothing. The same
-   command changes your mind later: a version that is not released yet
-   gets its section renamed. `--dry-run` shows what it would do.
+   command raises a version that is not released yet and renames its
+   section, but it refuses one that is not higher. `--dry-run` shows
+   what it would do.
 
 `release.yaml` stops before the build when the version is released
 already, when the version's places do not agree

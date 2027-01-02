@@ -40,6 +40,7 @@
  * BIOS tick counter at 0040:006C; that left the hang unexplained, see
  * docs/history/hardware-2026-12-13.md.)
  */
+#include <string.h>     /* _fmemset */
 #include "nv50drv.h"
 #include "pb.h"
 #include "pb_nv50.h"
@@ -459,41 +460,66 @@ static DWORD pix(DWORD rgb)
     return rgb & 0x00FFFFFFul;
 }
 
-static BOOL expect(const char *what, WORD x, WORD y, DWORD want)
+#define TEST_W 256u
+#define TEST_H 6u
+#define TEST_A 0x00A5C3E1ul
+#define TEST_B 0x003C5A78ul
+#define TEST_C 0x0012F00Ful
+
+/* Black over the self-test's pixels, by the CPU: it does not depend on
+ * what was tested. Index 0 at 8 bpp, as clear_picture (modes.c) leaves the
+ * rest of the picture, so that no palette shows the strip. */
+static void clear_strip(void)
 {
-    DWORD got = read_px(x, y);
-    if (got == pix(want)) return TRUE;
-    dbg_printf("accel: self-test %s: pixel %u,%u = %lx, want %lx\n", what, x, y, got, pix(want));
-    return FALSE;
+    WORD y, n = TEST_W * (wBpp >> 3);
+    for (y = 0; y < TEST_H; y++) {
+        DWORD off = (DWORD)y * wScreenPitchBytes;
+        if (off + n > 0x10000ul) return;
+        _fmemset(MK_FP(ScreenSelector, (WORD)off), 0, n);
+    }
 }
 
-/* Checks fill and overlapping copies on the card, top left of the screen
- * (GDI repaints after a mode set anyway). Copies to the right and
- * downwards are the cases a naive front-to-back copy gets wrong. On a
- * wrong pixel acceleration is switched off. */
+/* Checks fill and overlapping copies on the card, top left of the screen.
+ * Copies to the right and downwards are the cases a naive front-to-back
+ * copy gets wrong. On a wrong pixel acceleration is switched off.
+ * The display already shows these rows, and a full-screen game may leave
+ * them as they are for some frames: the pattern goes again before anything
+ * is judged or logged, on every way out. */
 BOOL accel_selftest(void)
 {
-    const DWORD A = 0x00A5C3E1ul, B = 0x003C5A78ul, C = 0x0012F00Ful;
+    static const struct { const char *what; WORD x, y; DWORD want; } px[] = {
+        { "fill", 200, 5, TEST_C },       { "fill", 10, 0, TEST_A },
+        { "copy right", 40, 0, TEST_A },  { "copy right", 100, 0, TEST_B },
+        { "copy right", 159, 0, TEST_B }, { "copy right", 160, 0, TEST_C },
+        { "copy down", 5, 2, TEST_A },    { "copy down", 5, 3, TEST_A },
+        { "copy down", 5, 4, TEST_B },    { "copy down", 5, 5, TEST_C },
+    };
+#define TEST_PX (sizeof px / sizeof px[0])
+    DWORD got[TEST_PX];
+    WORD i;
     BOOL ok;
     if (!ready || !depth_ok()) return FALSE;
     /* Rows 0 to 5 only: read_px reaches the first 64 KB of the screen,
      * which at 1600x1200x32 (pitch 6400) ends in row 10 (a layout down to
      * row 13 failed there, 2026-11-02). Background C, then row 0:
-     * [0,64) A, [64,128) B; rows 2 = A, 3 = B, 16 wide. */
-    if (!accel_fill(0, 0, 256, 6, pix(C)) ||
-        !accel_fill(0, 0, 64, 1, pix(A)) || !accel_fill(64, 0, 128, 1, pix(B)) ||
-        !accel_fill(0, 2, 16, 3, pix(A)) || !accel_fill(0, 3, 16, 4, pix(B)))
-        return FALSE;
-    /* copy the row 32 to the right, the two rows one down */
-    if (!accel_copy(32, 0, 0, 0, 128, 1) || !accel_copy(0, 3, 0, 2, 16, 2))
-        return FALSE;
+     * [0,64) A, [64,128) B; rows 2 = A, 3 = B, 16 wide. Then the row copied
+     * 32 to the right, the two rows one down. */
+    ok = accel_fill(0, 0, TEST_W, TEST_H, pix(TEST_C)) &&
+         accel_fill(0, 0, 64, 1, pix(TEST_A)) && accel_fill(64, 0, 128, 1, pix(TEST_B)) &&
+         accel_fill(0, 2, 16, 3, pix(TEST_A)) && accel_fill(0, 3, 16, 4, pix(TEST_B)) &&
+         accel_copy(32, 0, 0, 0, 128, 1) && accel_copy(0, 3, 0, 2, 16, 2);
     accel_sync();
-    if (broken) return FALSE;
-    ok = expect("fill", 200, 5, C) && expect("fill", 10, 0, A) &&
-         expect("copy right", 40, 0, A) && expect("copy right", 100, 0, B) &&
-         expect("copy right", 159, 0, B) && expect("copy right", 160, 0, C) &&
-         expect("copy down", 5, 2, A) && expect("copy down", 5, 3, A) &&
-         expect("copy down", 5, 4, B) && expect("copy down", 5, 5, C);
+    if (broken) ok = FALSE;
+    for (i = 0; ok && i < TEST_PX; i++)
+        got[i] = read_px(px[i].x, px[i].y);
+    clear_strip();
+    if (!ok) return FALSE;
+    for (i = 0; i < TEST_PX; i++) {
+        if (got[i] == pix(px[i].want)) continue;
+        dbg_printf("accel: self-test %s: pixel %u,%u = %lx, want %lx\n", px[i].what, px[i].x, px[i].y, got[i],
+                   pix(px[i].want));
+        ok = FALSE;
+    }
     dbg_printf("accel: self-test %ux%ux%u: %s\n", wScreenX, wScreenY, wBpp, ok ? "ok" : "FAILED, this mode in software");
     if (!ok) mode_bad = TRUE;
     return ok;

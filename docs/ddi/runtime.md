@@ -384,6 +384,10 @@ What the software emulation does, as ddtest measured it against the HAL
   such bit (`hal32/d3d/init.c` masks it out of D3DCAPS8).
   `D3DCAPS2_FULLSCREENGAMMA` is the same bit as `DDCAPS2_PRIMARYGAMMA`
   (0x20000).
+- **The driver version** that IDirect3D8 and 9 GetAdapterIdentifier and
+  IDirectDraw7 GetDeviceIdentifier return is the numeric FILEVERSION of
+  the HAL's DLL (NV50HAL.DLL, which they name as the driver), not
+  nv50.drv's (2026-12-29).
 - **The vertex shader handle** the runtime gives a declaration has bit 0
   set (3 for d3d8test's), and is the one SETVERTEXSHADER and
   DELETEVERTEXSHADER pass (2026-11-07).
@@ -798,10 +802,32 @@ DX8 interfaces:
 
 ## 8. DX9 applications on a DX8-level driver
 
-- The 9.0c runtime is expected to run DX9 applications on a DX8-level
-  driver through its own conversion (`docs/architecture.md`). Not verified: no
-  d3d9 program has run with the HAL's log on (questions-settled.md 28).
-- No `GETD3DCAPS9`, `GETDDIVERSION` or DX9 token has been seen.
+- The 9.0c runtime runs DX9 applications on a DX8-level driver through
+  its own conversion (`docs/architecture.md`). d3d9.dll asks
+  GetDriverInfo2 for D3DCAPS9 (type 16, 304 bytes) under version 902,
+  and when the driver declines, for D3DCAPS8 and the DX8 format list
+  under version 802 (2026-12-29).
+- **A DX8-level driver cannot offer a DirectX 9 cap.** d3d9.dll takes the
+  bits DirectX 8 does not know out of the caps of a driver that
+  answered D3DCAPS8. RasterCaps is cut to 0x00F7F19F (0x42B4D4), without
+  DEPTHBIAS and SLOPESCALEDEPTHBIAS: a HAL that returned 0x06326191 gave
+  the program 0x00326191. A driver that answers D3DCAPS9 keeps
+  0x0F77E191 (0x42B3B6), which has both. (d3d9.dll 4.09.00.0904: static
+  disassembly, and seen in the VM, 2027-01-01.)
+- **Render states that DirectX 8 does not know** (numbers from 172 on, so
+  SLOPESCALEDEPTHBIAS 175 and DEPTHBIAS 195): d3d9.dll has a limit for a
+  DX8-level driver (0x484B30: 172, or 174 with N-patches), but a plain
+  SetRenderState looks at it only for the states in the runtime's own
+  table (0x416C78), and these two are not in it (0x46623D to 0x4662E1).
+  They go out as DP2 RENDERSTATE tokens. On a pure device (0x46C38D), for
+  the device's defaults and when a state block is applied (0x47D54F) the
+  limit holds, and the driver does not see them. So a value that a state
+  block takes back stays in the driver, and a SetRenderState of 0 after it
+  does not go out either: the runtime has the 0 already. (Static
+  disassembly of 4.09.00.0904, and seen in the VM but for the pure device,
+  2027-01-01.)
+- A managed volume texture made, locked, drawn and changed through
+  IDirect3DDevice9 needs nothing DX8 does not (2026-12-29).
 - Max Payne 2 v1.01 runs with its vertex and pixel shaders on the
   DX8-level device.
 
@@ -864,6 +890,27 @@ DX8 interfaces:
   (as applications copy them), the driver's `lPitch` is the whole size,
   and DirectDraw reports it to the application as `dwLinearSize`
   (Windows' behaviour per Wine's tests, `hal32/design.md`).
+- **Volume textures** (DX8, `d3d8test volume`, the VM, 2026-12-29):
+  - Each mip level is a surface of its own with `DDSCAPS2_VOLUME`
+    (0x00200000) in ddsCaps2, the lower ones with
+    `DDSCAPS2_MIPMAPSUBLEVEL` too. Its slices stand in the low word of
+    dwCaps4. No capability bit in DDMoreSurfaceCaps is needed.
+  - The application's SlicePitch is the driver's `lSlicePitch`. DXT1-5
+    slices with packed rows of blocks and `lPitch` as for 2D surfaces
+    (above) come out right.
+  - A locked box arrives in DDHAL_LOCKDATA's `rArea` with `bHasRect` set:
+    left and right in the low words, front and back in the high words of
+    the same two fields, top and bottom plain. The lock flags are 0x841,
+    without `DDLOCK_HASVOLUMETEXTUREBOXRECT` (0x8000). Without a box
+    `bHasRect` is 0 and `rArea` holds leftovers. Only dynamic volumes
+    are locked in the driver. The runtime locks managed and
+    system-memory ones itself.
+  - Managed volumes and UpdateTexture come as one `D3DDP2OP_VOLUMEBLT`
+    for all levels, with the box that was locked, not the whole volume.
+  - Outside `D3DPOOL_SCRATCH` a volume has at most as many levels as its
+    width or height gives. 4x4x64 with four levels, or with 0 (all),
+    fails with D3DERR_DRIVERINTERNALERROR in system memory too, and
+    the driver is not asked.
 - **Handles belong to a DirectDraw local** (one per process and DirectDraw
   object). The table is keyed by both (`hal32/d3d/context.c`).
 - **Texture memory as applications see it**: a 1024x1024x32 texture and a

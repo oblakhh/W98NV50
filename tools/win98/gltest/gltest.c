@@ -1308,15 +1308,23 @@ static const struct { const char *name; void (*run)(void); } swap_cases[] = {
     { "gamma", swap_gamma }, { "dropped", swap_dropped },
 };
 
-/* every case, or the one named ("swap:covered") */
+/* every case, or the one named ("swap:covered"). The pointer waits near the
+ * lower left corner, where no case reads, and goes back at the end: without
+ * the hardware cursor (NativeDisplay=0) it is pixels of the screen, and the
+ * DIB engine puts back what was under it, over the swap's picture, when
+ * GetPixel reads there. */
 static void swap(const char *only)
 {
     unsigned i, ran = 0;
+    POINT at;
+    BOOL moved = GetCursorPos(&at) && SetCursorPos(8, GetSystemMetrics(SM_CYSCREEN) - 40);
+    pump();
     for (i = 0; i < sizeof swap_cases / sizeof swap_cases[0]; i++)
         if (!only || lstrcmpA(only, swap_cases[i].name) == 0) {
             swap_cases[i].run();
             ran++;
         }
+    if (moved) SetCursorPos(at.x, at.y);
     if (!ran) check(0, "swap: no case \"%s\"", only);
 }
 

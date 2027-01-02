@@ -185,8 +185,9 @@ BOOL hal_gamma(void);
 
 /* surface.c: video memory */
 /* surface.c: the records of the surfaces the HAL made (each texture's
- * too, d3d/texture.c) */
-#define HAL_MAX_SURFACES 4096
+ * too, d3d/texture.c). Each level of a texture is a surface. Slave Zero's
+ * Direct3D renderer makes more than 4096 at its start */
+#define HAL_MAX_SURFACES 16384
 
 typedef struct {
     DWORD handle;           /* BO handle, 0 = free slot */
@@ -297,6 +298,7 @@ typedef struct {
      * found for them last */
     BOOL  sys;
     DWORD pal_dd, pal_h, pal_i;
+    DWORD depth, slice;     /* a level of a volume texture: its slices and the bytes of one; 0 = not one */
     DWORD fourcc;           /* DXT1-5: rows of 4x4 blocks, pitch = one row of blocks; 0 = RGB */
     DWORD owner, opid;      /* the process instance that made it (hal_process_key) and its pid: the census */
     const void *gbl;        /* the DirectDraw global it was made for: compared, never read (the sweep) */
@@ -343,6 +345,7 @@ DWORD chan_drop_unkicked(void);         /* the same, quiet; the words dropped (h
  * if the process that entered last left methods unkicked and is gone,
  * chan_drop_dead */
 void  hal_drop_dead_batch(void);
+DWORD vol_depth(LPDDRAWI_DDRAWSURFACE_LCL s);   /* surface.c: a volume level's slices, 0 = not a volume */
 /* d3d/dp2.c: a DrawPrimitives2's per-call state, forgotten (hal_recover) */
 void  d3d_call_forget(void);
 struct pb *chan_pb(void);               /* its pushbuffer (also for the 3D engine, d3d/) */
@@ -352,6 +355,9 @@ DWORD chan_submit(void);                /* kick with a fence; its sequence, 0 = 
  * same format both sides */
 void  blt_copy(u64 dst, DWORD dst_pitch, DWORD dst_tm, u64 src, DWORD src_pitch, DWORD src_tm, DWORD w, DWORD h,
                DWORD fmt);
+/* one slice of a block-linear 3D level (tile mode and depth the level's,
+ * dst the slice's address, g3d_tex_zslice) from pitch-linear rows */
+void  blt_copy_slice(u64 dst, DWORD dst_tm, DWORD depth, u64 src, DWORD src_pitch, DWORD w, DWORD h, DWORD fmt);
 /* 2D-engine fill of a pitch-linear w x h surface with 0 (black, index 0
  * at 8 bpp); emits, no kick */
 void  blt_black(u64 dst, DWORD pitch, DWORD w, DWORD h, DWORD bpp);

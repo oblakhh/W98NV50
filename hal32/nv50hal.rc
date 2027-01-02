@@ -3,4 +3,9 @@
 #define VER_FILEDESCRIPTION  "W98NV50 DirectDraw and Direct3D HAL"
 #define VER_INTERNALNAME     "nv50hal"
 #define VER_ORIGINALFILENAME "nv50hal.dll"
+/* The driver version games see: GetAdapterIdentifier and
+ * GetDeviceIdentifier read this file's FILEVERSION. Games compare it with
+ * the numbers of NVIDIA's drivers (4.x to 6.x) and take 0.x for an old
+ * one. The strings stay the release's. */
+#define VER_FILEMAJOR        (10 + W98NV50_VERSION_MAJOR)
 #include "version.rc"

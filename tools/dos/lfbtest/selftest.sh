@@ -9,8 +9,8 @@
 # FreeDOS 1.3's kernel and FreeCOM come from ibiblio once and are kept in
 # build/dos/freedos/; GRUB (i386-pc, its `freedos` loader) boots the kernel
 # from a FAT16 disk holding LFBTEST.EXE (DOS/32A bound in) and an AUTOEXEC.BAT
-# that runs `LFBTEST 4`, `LFBTEST 4 101` and `LFBTEST 2 1FF` (no such mode:
-# exit 4). Output in build/dos/lfbtest/selftest/: e9.log (the steps),
+# that runs `LFBTEST 4`, `LFBTEST 4 101`, `LFBTEST 4 111` and `LFBTEST 2 1FF`
+# (no such mode: exit 4). Output in build/dos/lfbtest/selftest/: e9.log (the steps),
 # LFBTEST.LOG (the answers), shotNN.ppm (a screendump a second).
 # Needs qemu-system-i386, grub-mkrescue, xorriso, sfdisk, mkfs.fat, mtools,
 # curl, unzip, python3. Runs under nice 19 for about 30 s.
@@ -44,7 +44,7 @@ grub-mkrescue -d /usr/lib/grub/i386-pc -o "$OUT/grub.iso" "$OUT/iso" > "$OUT/gru
 cp "$FD/x/BIN/KERNL386.SYS" "$OUT/files/KERNEL.SYS"
 cp "$FD/x/BIN/COMMAND.COM" "$OUT/files/COMMAND.COM"
 printf 'SHELL=C:\\COMMAND.COM C:\\ /E:1024 /P=C:\\AUTOEXEC.BAT\r\n' > "$OUT/files/FDCONFIG.SYS"
-printf '@ECHO OFF\r\nC:\r\nCD \\\r\nLFBTEST 4\r\nLFBTEST 4 101\r\nLFBTEST 2 1FF\r\n' > "$OUT/files/AUTOEXEC.BAT"
+printf '@ECHO OFF\r\nC:\r\nCD \\\r\nLFBTEST 4\r\nLFBTEST 4 101\r\nLFBTEST 4 111\r\nLFBTEST 2 1FF\r\n' > "$OUT/files/AUTOEXEC.BAT"
 truncate -s 64M "$OUT/disk.img"
 echo 'start=2048, type=6, bootable' | sfdisk -q "$OUT/disk.img"
 mkfs.fat -F 16 --offset 2048 -h 2048 -g 16/63 -n LFBTEST "$OUT/disk.img" $((64 * 1024 - 1024)) >/dev/null
@@ -77,5 +77,5 @@ mcopy -o -i "$OUT/disk.img@@1M" ::LFBTEST.LOG "$OUT/LFBTEST.LOG"
 cat "$OUT/LFBTEST.LOG"
 n=$(grep -c "read back: 0 of 307200 pixels differ" "$OUT/LFBTEST.LOG" || true)
 e=$(grep -c "lfbtest: exit 4" "$OUT/LFBTEST.LOG" || true)
-echo "selftest: $n of 2 modes drawn and read back, $e of 1 refused mode; screendumps in $OUT"
-[ "$n" = 2 ] && [ "$e" = 1 ]
+echo "selftest: $n of 3 modes drawn and read back, $e of 1 refused mode; screendumps in $OUT"
+[ "$n" = 3 ] && [ "$e" = 1 ]

@@ -1366,16 +1366,19 @@ static int epilogue_fog(struct fe *f)
 
 /* D3DRS_DITHERENABLE into a 16-bpp target behind a ps 1.x shader
  * (sh_parse_opts.ps_dither): the fixed-function program's last step
- * (dither.c) on r0.rgb, after the fog stage, from the fragment position */
+ * (dither.c) on r0.rgb, after the fog stage, from the fragment position.
+ * In a blended draw's form (ps_dblend) it multiplies by r0.a */
 static int epilogue_dither(struct fe *f)
 {
     struct ffg g;
     u32 first = f->m->ninst;
     if (f->o->ps_dither > SH_PS_DITHER_444)
         return ERR(SH_ERR_ARG, "ps_dither option %lu out of range", (unsigned long)f->o->ps_dither);
+    if (f->o->ps_dblend > SH_PS_DBLEND_SRCALPHA)
+        return ERR(SH_ERR_ARG, "ps_dblend option %lu out of range", (unsigned long)f->o->ps_dblend);
     memset(&g, 0, sizeof g);
     g.m = f->m;
-    ffg_dither(&g, f->o->ps_dither, 0);
+    ffg_dither(&g, f->o->ps_dither, f->o->ps_dblend, 0);
     if (g.err) { f->oom = g.err == 1 ? 1 : 2; return oom_err(f); }
     mark_generated(f, first);
     return SH_OK;

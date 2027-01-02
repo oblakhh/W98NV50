@@ -485,7 +485,12 @@ default.
   `lPitch` to a multiple of 64 (the 2D engine's rule), and keeps the BO
   handle, GPU address and the last fence of the DirectDraw channel that
   used it in a `SURFREC` that `DDRAWI_DDRAWSURFACE_GBL.dwReserved1`
-  points to (index + 1 into `surfs[]`). DestroySurface frees it. The
+  points to (index + 1 into `surfs[]`). DestroySurface frees it. There
+  are 16384 records (`HAL_MAX_SURFACES`), and each level of a texture
+  takes one: Slave Zero's Direct3D renderer holds 7450 in its first
+  level. A new one takes the lowest free record (`slots.h`), so walks
+  end at the last one in use and the pages behind it take no memory. A
+  record is found by its address through a hash index (`d3d/hidx.h`). The
   primary is DirectDraw's (`vmiData.fpPrimary`), which is GDI's screen.
   Flip chains live in the scanout window (section 7). Textures, Z
   buffers and render targets are surfaces like these with GPU-side
@@ -897,7 +902,8 @@ a DirectDraw game sets its ramp on its new primary again.
   `lpSurfMore->dwSurfaceHandle`, which CreateSurfaceEx tells the HAL
   (`fpVidMem` 0: the handle goes away). Handles belong to a DirectDraw
   local object (one per process and DirectDraw object), so the table
-  (16384 slots in the shared data) is keyed by local and handle, and
+  (32768 slots in the shared data, two for each surface record: a
+  managed texture has a level in system memory and one in ours) is keyed by local and handle, and
   hashed (`d3d/hidx.h`, `hal32/tests/test_hidx.c`): `(DirectDraw local,
   handle)` to a chain of slots. The match is still the entry's own
   fields, so an entry in no chain is found by nothing (`handle N (entry
@@ -1206,8 +1212,8 @@ a DirectDraw game sets its ramp on its new primary again.
   2047, Mesa's ZF32 sampler view, unnormalised coordinates, point
   sampling, `g3d_tex`'s `G3D_TEX_RECT` and `G3D_TIC0_Z32F`) and one quad
   over the buffer runs the internal program `SH_INT_ZCONV16_FP`
-  (`shader/frontend/internal.c`, placed at `D3D_CODE_INTERNAL` of the code
-  segments, below which the program cache stays), which writes round(z *
+  (`shader/frontend/internal.c`, placed at `D3D_FP_INTERNAL` of the code
+  segment, below which the program cache stays), which writes round(z *
   65535) by `zconv.h`'s rule into an R16_UNORM target, block-linear in
   VRAM, made at the first such Lock and freed with the Z buffer (GPU
   budget). No Z is bound for the pass, and the 3D state is emitted again
@@ -1373,9 +1379,10 @@ RT/ZETA sizes in elements, the scissors and viewport in pixels.
   BUFFERBLT and the draw tokens act. SETPALETTE and UPDATEPALETTE keep
   P8 textures' palettes (section 18, "Paletted textures"). UPDATEPALETTE
   is sized as one structure and its entries whatever `wStateCount` says
-  (`d3d/paltab.h`). VOLUMEBLT, the patch tokens and
-  SETPRIORITY/SETTEXLOD/dirty rects are walked and logged but do
-  nothing: volume textures and patches are not offered. The runtimes send clears and render-target changes of every
+  (`d3d/paltab.h`). VOLUMEBLT copies volume textures (section 18,
+  "Volume textures"). The patch tokens and SETPRIORITY/SETTEXLOD/dirty
+  rects are walked and logged but do nothing: patches are not offered.
+  The runtimes send clears and render-target changes of every
   interface as tokens. The Clear, Clear2 and SetRenderTarget callbacks are
   registered but never called (`d3dtest entries`, 2026-11-17).
 - **Clears** (`d3d/hw.c d3dhw_clear`, `pushbuf/g3d.c g3d_clear`): each
@@ -1545,16 +1552,23 @@ RT/ZETA sizes in elements, the scissors and viewport in pixels.
   writable Lock and by a Blt onto it, and a texture that was rendered into
   is resolved from its render-target shadow first. The copies run on the
   DirectDraw channel ahead of the draw, and a Lock waits for them (the level's
-  `last_seq`). Freeing a texture waits for the fence of its last bind
+  `last_seq`). Freeing a texture waits for the fence of its last draw
   (kicked first if that draw has not gone out yet).
+- **The fence of a draw** is known only once the draw is written. Between
+  the bind of its first texture and its last method, a later stage's
+  upload or resolve and a part of the vertex ring taken again each kick
+  the channel. So `d3dtex_drawn` notes the fence, for the copies and the
+  TIC entries of all stages the program samples, after the draw's
+  methods. What `d3dtex_bind` notes covers the upload alone. Until the
+  draw is noted, its textures are the ones of the draw being built.
 - **Records, copies and entries.** A texture's record lives as long as
-  its surfaces, and there are as many records as surfaces (4096,
-  `HAL_MAX_SURFACES`), so the records never run out first. Its copy and
+  its surfaces, and there are as many records as surfaces
+  (`HAL_MAX_SURFACES`), so the records never run out first. Its copy and
   its TIC entry are caches. A copy is dropped when the GPU's budget runs
   short (`vid_gpu_room`, section 5), the least recently used texture
   first, and made again from the surfaces at its next draw
   (`textures: copies dropped: ...`, logged eight times). A texture loses
-  neither while queued work samples it (its last bind's fence) nor while
+  neither while queued work samples it (its last draw's fence) nor while
   the draw being built uses it (the last texture each stage looked up).
   The number of live textures is bounded by the surfaces' budget, which
   CreateSurface reports to the runtime. A texture that still cannot be
@@ -1580,7 +1594,9 @@ RT/ZETA sizes in elements, the scissors and viewport in pixels.
   and 2100676 TSC cases and zpass's 8836, and checks digests recorded
   from the old code.
 - **TIC and TSC.** The tables hold 2048 entries each (entry 2047 is the
-  Z lock pass's). TIC entries 0..2046 go to textures as draws bind them:
+  Z lock pass's, 2046 the opaque black an application's pixel shader
+  samples in a stage without a texture, as DirectX 8 and 9 have it). TIC
+  entries 0..2045 go to textures as draws bind them:
   a texture without one takes a free entry, else the least recently bound
   entry no queued work reads, whose texture loses it and takes another at
   its next bind. Only when queued work reads all of them does the HAL
@@ -1588,14 +1604,22 @@ RT/ZETA sizes in elements, the scissors and viewport in pixels.
   hands its 2048 out the same way, round robin. Sampler states become TSC
   entries through a cache of 512. When it is full the HAL waits for the
   channel and starts again. The CPU writes an entry only while no queued
-  work can read it, and `TIC_FLUSH`, `TSC_FLUSH` and the texture cache
-  invalidation precede the draw that first uses a new entry or new
-  texels. `d3d8test textures` draws 3000 textures twice, the second time
-  in reverse order (the VM, 2026-12-18).
+  work can read it, with the one exception below, and `TIC_FLUSH`,
+  `TSC_FLUSH` and the texture cache invalidation precede the draw that
+  first uses a new entry or new texels. `d3d8test textures` draws 3000
+  textures twice, the second time in reverse order (the VM, 2026-12-18).
+- **A full TSC cache can give a draw the wrong sampler.** `sampler()` in
+  `texture.c` then waits for `halLastSeq`, the last fence that went out,
+  and does not kick. Draws still in the pushbuffer, and the stages
+  already bound for the draw being built, name entries that are written
+  again. It takes more than 512 different samplers, and no game is known
+  to use that many. The repair is a kick before the wait, and the
+  earlier stages of the draw bound again.
 - **Formats** as listed to the runtime: A8R8G8B8, X8R8G8B8, R5G6B5,
   A1R5G5B5, A4R4G4B4 (Mesa's TIC words for the matching gallium formats),
   DXT1-5, the bump formats V8U8, L6V5U5, X8L8V8U8, Q8W8V8U8 and
-  V16U16, and last P8 (before DX8, with `PalTextures`, below). No volume textures.
+  V16U16, and last P8 (before DX8, with `PalTextures`, below). Volume
+  textures: the RGB formats and DXT1-5 (below).
 - **DXT1-5** are listed as FourCC codes in DDHALINFO and as texture
   formats. The surfaces hold rows of 4x4 blocks packed one after the
   other (as applications copy them), and `lPitch` is the whole size
@@ -1663,6 +1687,33 @@ RT/ZETA sizes in elements, the scissors and viewport in pixels.
 - **Projected texture coordinates.** `D3DPTEXTURECAPS_PROJECTED` is
   advertised: without it the runtime strips D3DTTFF_PROJECTED and the
   count before the driver sees them.
+- **Sizes that are no powers of two.** `D3DPTEXTURECAPS_NONPOW2CONDITIONAL`
+  is in the DX8 caps, which DirectX 9 reads too: one level, CLAMP, no
+  DXT, render targets included. DX5 to DX7 programs do not see it. Backed
+  by `d3d8test limits`.
+
+### Volume textures
+
+DX8 and DX9 programs only. A8R8G8B8, X8R8G8B8, R5G6B5, A1R5G5B5, A4R4G4B4
+and DXT1-5, powers of two up to 512 a side, mip levels, WRAP, MIRROR and
+CLAMP in the third direction. No anisotropic filtering, also when the
+driver's setting forces it, no border colour, no render targets. What the
+runtime sends is in `docs/ddi/runtime.md` 9. Backed by `d3d8test volume`.
+
+- **Memory** (`surface.c`): a level is one surface with its slices one
+  after the other. `SURFREC.depth` and `slice` keep their number and
+  size, and the runtime gets the size in `lSlicePitch`.
+- **Lock** of a box returns the address of the box's first texel
+  (`d3d/volume.h`). DirectDraw knows rectangles only.
+- **VOLUMEBLT** (`d3dtex_volume_blt`) is copied by the CPU like TEXBLT,
+  in every level both volumes have.
+- **The copy the card samples** has the block-linear 3D layout
+  (`g3d_tex_level3d`), and `upload` fills it slice by slice through the 2D
+  engine. A slice of a small level that does not start at a multiple of
+  256 bytes goes through the vertex ring, since the 2D engine takes no
+  other start.
+- `d3dtex_target` says `IR_TEX_3D`, which the pixel program's key
+  carries, so one shader has a program for each kind of texture.
 
 ### Paletted textures
 
@@ -1848,25 +1899,30 @@ indices when a level or its palette changed (`texmap.h` row `P8`,
   (buffers 2 and 3) carry bump-env, fog, point-size and clip-plane values
   (`shader/backend/nv50/design.md` section 1). Only the words that differ
   from the HAL's copy of each buffer go out (section 26).
-- **The program cache** (`d3d/draw.c`, `get_prog`): 160 programs, fixed
+- **The program cache** (`d3d/draw.c`, `get_prog`): 512 programs, fixed
   function and application ones alike, keyed by stage, kind and the key's
-  bytes (the fixed-function key, or the `UKEY`), found by a hash and a
-  walk over the table. Code goes into a 512 KB segment per stage in the
-  code buffer, each program at a fresh place (no rewrite in place), up to
-  `D3D_CODE_INTERNAL`, above which the HAL's internal programs sit (8 KB
-  starting 12 KB below each segment's end, the last 4 KB being the
-  prefetch pad, in the segments `G3D_VP_SEG` and `G3D_FP_SEG`). The
-  table entry keeps a copy of the program info and up to 96 defs (no
-  pointer into a process's heap). When the table or a segment is full the
-  cache waits for the channel (nothing may still run the old code) and
-  starts again as a whole (`3D: program cache reset after N programs`).
-  There is no LRU eviction. **The memo**: for each lookup kind (stage,
+  bytes (the fixed-function key, or the `UKEY`), found through a hash
+  index (`pushbuf/pcache.h`, which OpenGL uses too). Code goes into a 1 MB
+  segment for the vertex programs and a 512 KB one for the pixel programs
+  (`G3D_VP_SEG`, `G3D_FP_SEG`: no geometry programs run, so the vertex
+  programs have their segment too). The HAL's internal programs sit at
+  `D3D_VP_INTERNAL` and `D3D_FP_INTERNAL`, 12 KB below each segment's end,
+  the last 4 KB being the prefetch pad. The table entry keeps a copy of
+  the program info and up to 96 defs (no pointer into a process's heap).
+  When there is no free place or no gap for the code, the programs used
+  longest ago go, one by one (`make_room`). Their code is overwritten, so
+  the GPU must be done with it: a program not looked up for 64 kicks has a
+  fence that nearly always has passed, a younger one waits for everything,
+  the pushbuffer's draws kicked first. The log says
+  `3D: program cache full: N dropped so far`. A five-minute
+  match of the UT2003 demo with 12 bots needs 271 programs, with 505 KB
+  of vertex code. **The memo**: for each lookup kind (stage,
   fixed-function or application) the program found last is compared
   first, in full, before the hash and the walk: most draws ask for the
   same programs as the draw before (3DMark2001 SE's game tests,
   2026-11-18: the hash and the walk had grown with OpenGL's key fields to
   20 % more `prog` time, 0.8 % of a high-detail frame). The full compare
-  means a reset cannot hand out a stale program. The fixed-function keys'
+  means a dropped program is never handed out. The fixed-function keys'
   layout is shared with the OpenGL driver, and `test_ffkeys` holds a digest of
   Direct3D's programs to show OpenGL's fields change none of them.
 - The application programs compiled are logged, the first 64
@@ -2021,6 +2077,24 @@ colour". DITHERENABLE stays a raster-only state (a new key is a new program, whi
 marks the constants itself). Logged once: `3D: DITHERENABLE into a 16-bpp
 target: the pixel programs dither`.
 
+**Blended draws.** With SRCALPHA, INVSRCALPHA and BLENDOP ADD the program
+multiplies by the alpha and carries the dither through the blend, and
+the card gets ONE for the colour's source factor (`d3d/dblend.h`, the
+formula in `shader/frontend/design.md` section 5). The alpha's factors stay
+the game's, and so do those that transparency antialiasing decides by.
+
+- **Program and factor change together.** A program of one form under the
+  factor of the other draws a wrong picture. `prepare()` asks
+  `dblend_form()` before it picks the programs and keeps the answer in
+  `ff.rt_dblend`. The pixel key, `sh_parse_opts.ps_dblend` and `emit_rs()`
+  all read it there, and a new answer marks `D3DDIRTY_RS`.
+- **The switch** `BlendDither` 4 keeps the plain dither (README.md, "Registry
+  switches").
+- **Tests**: `test_dblend` (the table), `d3dtest dither` and `d3d8test`'s
+  `blend dither:` lines (the layers, and draws that change the form every
+  time), `d3dtest fsaa` (the layers at 4x).
+- Logged once: `3D: a blended draw with DITHERENABLE into a 16-bpp target`.
+
 ### Colour keying
 
 D3DRENDERSTATE_COLORKEYENABLE (DX5-7): with the state on and a source
@@ -2067,6 +2141,7 @@ lists). The backing tests of the less obvious ones:
 | 4096x4096 textures, MaxTextureRepeat 8192 | `d3d8test limits` |
 | READSCANLINE | `ddtest`'s flip check ("GetScanLine 0..h-1 seen") |
 | multisample types 2, 4, 8 | `d3d8test fsaa` |
+| volume textures, MaxVolumeExtent 512 | `d3d8test volume` |
 | L6V5U5 | `d3dtest bump`, `d3d8test` texbem |
 | P8 at the end of the DX5-7 list, ALPHAPALETTE, with `PalTextures` | `d3dtest pal`, `d3d8test p8`'s alpha palette |
 | `D3DFMT_P8` at the end of `fmt8`, a texture only, and ALPHAPALETTE in D3DCAPS8, with `PalTextures` 2 only | `d3d8test p8` |
@@ -2074,8 +2149,7 @@ lists). The backing tests of the less obvious ones:
 | DDCAPS2_FLIPNOVSYNC, FLIPINTERVAL, DX8 intervals | `ddtest vsync`, `d3d8test present` |
 | vs 1.1, ps 1.4 | `shader/tests` fixtures on the card, `d3d8test`'s shader scenes |
 
-Not reported: vertex blending, volume textures, A8P8 and paletted cube
-maps, W-buffering, COLORKEYBLEND, range fog, edge antialiasing. Overlays are
+Not reported: vertex blending, A8P8, paletted cube maps and volumes, W-buffering, COLORKEYBLEND, range fog, edge antialiasing. Overlays are
 not offered (DDOverlay reports none). GetScanLine on the VBE fallback
 with a digital output reports the panel's lines while the head's timing
 registers show a stale VGA timing (`docs/hw/display.md`), which nothing

@@ -41,6 +41,7 @@ opt vsconst 96                ; vs float constants available
 opt fog linear                ; ps 1.x fog epilogue: none, factor, specalpha, linear, exp, exp2 (sh_parse_opts.ps_fog)
 opt clip 0x5                  ; vs 1.x clip-plane epilogue: D3DRS_CLIPPLANEENABLE bits (sh_parse_opts.vs_clip_mask)
 opt dither 565                ; ps 1.x 16-bpp dither epilogue: none, 565, 555, 444 (sh_parse_opts.ps_dither)
+opt dblend srcalpha           ; with opt dither: its form for a blended draw, none or srcalpha (sh_parse_opts.ps_dblend)
 opt a2c 4 128                 ; ps 1.x sharpened alpha epilogue: width (1..254, deriv), the smallest 8-bit alpha the test passes (sh_parse_opts.ps_a2c)
 opt psize 1                   ; vs 1.x point size clamp epilogue (sh_parse_opts.vs_psize_clamp; range in aux 8)
 c0 = 0.5 0.5 0.5 1            ; float constant (fewer values repeat the last)

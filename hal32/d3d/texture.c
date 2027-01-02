@@ -29,8 +29,8 @@
  * way, round robin). A copy is dropped when the GPU's budget runs short
  * (vid_gpu_room), the least recently used first, and made again from the
  * surfaces at the next bind. Either is taken only from a texture no
- * queued work samples (its last bind's fence passed, after a kick if that
- * bind is not out yet) and never from one the draw being built uses (the
+ * queued work samples (its last draw's fence passed, after a kick if that
+ * draw is not out yet) and never from one the draw being built uses (the
  * last texture each stage looked up). Sampler states get TSC entries from
  * a cache. The CPU writes an entry only while no queued work can read it,
  * and the draw that first uses it is preceded by TIC_FLUSH / TSC_FLUSH
@@ -53,11 +53,14 @@
 #include "ir/ir.h"
 #include "d3d/texconv.h"
 #include "d3d/texmap.h"
+#include "d3d/volume.h"
 #include "g3d_pal.h"
+#include "slots.h"
 
 #define MAX_TEX    HAL_MAX_SURFACES     /* each texture has a surface of its own: never the first to run out */
 #define MAX_CUBE   (HAL_MAX_SURFACES / 6 + 1)  /* a cube has six surfaces or more */
-#define NTIC       2047                 /* TIC entries 0..2046 (the table has 2048, 2047 is zpass.c's) */
+#define NTIC       2046                 /* TIC entries 0..2045 (the table has 2048, 2047 is zpass.c's) */
+#define NULL_TIC   NTIC                 /* what an application's shader samples where no texture is set */
 #define MAX_LEVELS 13                   /* 4096 x 4096 */
 #define MAX_TSC    512
 #define TS_ADDRESSW 25                  /* D3DTSS_ADDRESSW (DX8; DX7's d3dtypes.h stops at 24) */
@@ -84,18 +87,19 @@ typedef char texmap_numbers[(TM_ADDR_WRAP == D3DTADDRESS_WRAP && TM_ADDR_MIRROR 
 typedef struct {
     SURFREC *lvl[MAX_LEVELS];           /* face 0 (2D: the texture); lvl[0] == NULL: a free record */
     DWORD nlvl, nface, fmt;
+    DWORD depth;                        /* a volume: level 0's slices, 0 = not one */
     DWORD cube;                         /* faces 1..5: cubes[cube - 1], 0 = none */
     DWORD bo, bytes;                    /* the copy's BO and its size (counted in vid_gpu_used); 0 = no copy */
     u64   gpu;
     DWORD tic;                          /* TIC entry + 1, 0 = none */
-    DWORD seq;                          /* the fence after which no queued work reads the copy (0 = none) */
+    DWORD seq;                          /* the fence after which no queued work reads the copy (0 = none; d3dtex_drawn) */
     DWORD used;                         /* use_tick at its last lookup: the copies' least recently used */
     DWORD pal_gen;                      /* P8: the palette generation the copy holds (pal.c), 0 = none yet */
 } TEX;
 
 static TEX tex[MAX_TEX];
 static SURFREC *cubes[MAX_CUBE][5 * MAX_LEVELS];  /* face f (1..5) level l at (f - 1) * MAX_LEVELS + l */
-static DWORD next_free;                 /* where create() starts looking for a free record */
+static struct slots live;               /* tex[] in use: lvl[0] not NULL */
 static DWORD use_tick;
 
 static SURFREC **lvl_at(const TEX *t, DWORD f, DWORD l)
@@ -105,7 +109,7 @@ static SURFREC **lvl_at(const TEX *t, DWORD f, DWORD l)
 #define LVL(t, f, l) (*lvl_at((t), (f), (l)))
 
 /* The TIC entries: owner (record index + 1, 0 = free), the fence of the
- * entry's last bind, and a list in order of the binds (tic_next from the
+ * entry's last draw, and a list in order of the binds (tic_next from the
  * sentinel NTIC is the least recently bound) */
 static DWORD tic_owner[NTIC], tic_seq[NTIC];
 static WORD tic_prev[NTIC + 1], tic_next[NTIC + 1];
@@ -115,6 +119,7 @@ static DWORD n_tic_taken, n_copy_dropped;
 static DWORD tsc_tab[MAX_TSC][8], n_tsc;
 static DWORD bound_tic[FF_MAX_STAGES], bound_tsc[FF_MAX_STAGES];
 static BOOL flush_needed;
+static BOOL null_tic;                   /* NULL_TIC is written */
 static DWORD n_created, n_uploads;
 
 /* the format of the texture's copy as the 3D engine samples it */
@@ -125,6 +130,7 @@ static const struct g3d_tex_fmt *hw_fmt(const TEX *t) { return &g3d_tex_fmts[fmt
  * in a face, tile mode, size in blocks and pitch */
 static DWORD level(const TEX *t, DWORD l, struct g3d_tex_level *lv)
 {
+    if (t->depth) return g3d_tex_level3d(hw_fmt(t), LVL(t, 0, 0)->width, LVL(t, 0, 0)->height, t->depth, l, lv);
     return g3d_tex_level(hw_fmt(t), LVL(t, 0, 0)->width, LVL(t, 0, 0)->height, l, lv);
 }
 
@@ -170,14 +176,20 @@ static DWORD format_of(LPDDRAWI_DDRAWSURFACE_LCL s, const SURFREC *r)
     return NFMT;
 }
 
+/* a level's texels (a volume's narrow end gets smaller in depth only) */
+static DWORD level_texels(LPDDRAWI_DDRAWSURFACE_LCL s)
+{
+    DWORD d = vol_depth(s);
+    return (DWORD)s->lpGbl->wWidth * s->lpGbl->wHeight * (d ? d : 1);
+}
+
 /* the next smaller mip level DirectDraw attached to s */
 static LPDDRAWI_DDRAWSURFACE_LCL next_level(LPDDRAWI_DDRAWSURFACE_LCL s)
 {
     LPATTACHLIST a;
     for (a = s->lpAttachList; a; a = a->lpLink)
         if (a->lpAttached && a->lpAttached != s && (a->lpAttached->ddsCaps.dwCaps & DDSCAPS_MIPMAP) &&
-            (DWORD)a->lpAttached->lpGbl->wWidth * a->lpAttached->lpGbl->wHeight <
-                (DWORD)s->lpGbl->wWidth * s->lpGbl->wHeight)
+            level_texels(a->lpAttached) < level_texels(s))
             return a->lpAttached;
     return NULL;
 }
@@ -194,6 +206,12 @@ static void seq_wait(DWORD seq, int site)
 static BOOL seq_passed(DWORD seq)
 {
     return !seq || !chan_ready() || ((LONG)(seq - blk->halLastSeq) <= 0 && chan_passed(seq));
+}
+
+/* the fence of what is in the pushbuffer now (0 is no fence) */
+static DWORD next_seq(void)
+{
+    return blk->halLastSeq + 1 ? blk->halLastSeq + 1 : 1;
 }
 
 static BOOL in_draw(const TEX *t)
@@ -275,6 +293,8 @@ static void free_slot(DWORD i)
     for (k = 0; k < FF_MAX_STAGES; k++)
         if (cur[k] == t) cur[k] = NULL;
     ZeroMemory(t, sizeof *t);
+    slots_freed(&live, i);
+    while (live.top && !tex[live.top - 1].lvl[0]) live.top--;
 }
 
 /* a surface goes away: so does the texture it is a level of */
@@ -292,7 +312,7 @@ void d3dtex_evict(DWORD need)
     static DWORD n_log;
     while ((u64)vid_gpu_used + need > vid_gpu_total()) {
         TEX *v = NULL;
-        for (i = 0; i < MAX_TEX; i++)
+        for (i = 0; i < live.top; i++)
             if (tex[i].bo && !in_draw(&tex[i]) && (!v || (LONG)(tex[i].used - v->used) < 0)) v = &tex[i];
         if (!v) break;
         freed += v->bytes;
@@ -322,11 +342,11 @@ void d3dtex_gpu_written(void)
 void d3dtex_reset(void)
 {
     DWORD i;
-    for (i = 0; i < MAX_TEX; i++)
+    for (i = 0; i < live.top; i++)
         if (tex[i].lvl[0]) free_slot(i);
     tic_init();
-    next_free = 0;
     n_tsc = 0;
+    null_tic = FALSE;
     for (i = 0; i < FF_MAX_STAGES; i++) bound_tic[i] = bound_tsc[i] = ~0ul;
     flush_needed = TRUE;
 }
@@ -367,7 +387,8 @@ static void tic_write(DWORD entry, const TEX *t)
     level(t, 0, &l0);
     d.tic0 = hw_fmt(t)->tic0;
     d.addr = t->gpu;
-    d.target = t->nface == 6 ? G3D_TEX_CUBE : G3D_TEX_2D;
+    d.target = t->depth ? G3D_TEX_3D : t->nface == 6 ? G3D_TEX_CUBE : G3D_TEX_2D;
+    d.depth = t->depth;
     d.tile_mode = l0.tile_mode;
     d.width = LVL(t, 0, 0)->width;
     d.height = LVL(t, 0, 0)->height;
@@ -431,7 +452,8 @@ static BOOL copy_make(TEX *t)
     SURFREC *top = LVL(t, 0, 0);
     DWORD e, k, l, tries;
     ZeroMemory(&in, sizeof in);
-    in.size = (g3d_tex_size(hw_fmt(t), top->width, top->height, t->nlvl, t->nface) + 4095) & ~4095ul;
+    in.size = ((t->depth ? g3d_tex_size3d(hw_fmt(t), top->width, top->height, t->depth, t->nlvl)
+                         : g3d_tex_size(hw_fmt(t), top->width, top->height, t->nlvl, t->nface)) + 4095) & ~4095ul;
     in.align = 4096;
     in.domain = NV50_BO_DOMAIN_VRAM;
     in.layout = NV50_BO_LAYOUT_BLOCK;
@@ -479,26 +501,34 @@ static TEX *create(LPDDRAWI_DDRAWSURFACE_LCL s, SURFREC *top)
                        pf->dwRBitMask, pf->dwGBitMask, pf->dwBBitMask, pf->dwRGBAlphaBitMask);
         return NULL;
     }
-    for (n = 0; n < MAX_TEX && tex[(next_free + n) % MAX_TEX].lvl[0]; n++)
+    for (i = live.low; i < live.top && tex[i].lvl[0]; i++)
         ;
-    if (n == MAX_TEX) {                 /* cannot happen: as many records as surfaces */
+    live.low = i;
+    if (i == MAX_TEX) {                 /* cannot happen: as many records as surfaces */
         if (tf_first(TF_MEMORY)) hal_log(TF_LOG "%lux%lu: no texture record left (%u)", top->width, top->height, MAX_TEX);
         return NULL;
     }
-    i = (next_free + n) % MAX_TEX;
-    next_free = (i + 1) % MAX_TEX;
     t = &tex[i];
     ZeroMemory(t, sizeof *t);
     t->fmt = f;
+    t->depth = top->depth;
+    if (t->depth && (fmts[f].conv || is_cube(s))) {     /* never offered (init.c fmt8) */
+        ZeroMemory(t, sizeof *t);
+        if (tf_first(TF_FORMAT)) hal_log(TF_LOG "%lux%lux%lu %s: not a volume texture's format", top->width, top->height,
+                                         top->depth, fmts[f].name);
+        return NULL;
+    }
     /* the levels, as long as each is a surface of ours with the size
      * Mesa's layout gives it (u_minify) */
     while (l && t->nlvl < MAX_LEVELS) {
         SURFREC *r = surf_of(l->lpGbl);
-        DWORD want_w = top->width >> t->nlvl, want_h = top->height >> t->nlvl;
+        DWORD want_w = top->width >> t->nlvl, want_h = top->height >> t->nlvl,
+              want_d = top->depth >> t->nlvl;
         if (!want_w) want_w = 1;
+        if (top->depth && !want_d) want_d = 1;
         if (!want_h) want_h = 1;
         if (!r || r->zeta || r->bpp != top->bpp || r->fourcc != top->fourcc || r->width != want_w ||
-            r->height != want_h ||
+            r->height != want_h || r->depth != want_d ||
             (r->tex_slot && r->tex_slot != i + 1)) {
             static DWORD n_cut;
             if (r && t->nlvl && r->tex_slot && r->tex_slot != i + 1 && n_cut++ < 16)
@@ -552,6 +582,7 @@ static TEX *create(LPDDRAWI_DDRAWSURFACE_LCL s, SURFREC *top)
     }
     for (k = 0; k < t->nface; k++)
         for (n = 0; n < t->nlvl; n++) LVL(t, k, n)->tex_slot = i + 1;
+    slots_took(&live, i);
     n_created++;
     if (fmts[f].fourcc == BUMP || fmts[f].hw == G3D_TF_RGBA8_SNORM || fmts[f].hw == G3D_TF_DUDV16 || t->nface == 6) {
         static DWORD n_sig;             /* signed formats and cubes (phase 6 bring-up): past the log budget */
@@ -626,12 +657,12 @@ static TEX *tex_of(D3DCTX *c, DWORD stage, LPDDRAWI_DDRAWSURFACE_LCL *lcl)
 }
 
 /* the stage's texture as the 3D engine samples it (made here): IR_TEX_2D,
- * IR_TEX_CUBE, or 0 for none */
+ * IR_TEX_CUBE, IR_TEX_3D, or 0 for none */
 DWORD d3dtex_target(D3DCTX *c, DWORD stage)
 {
     LPDDRAWI_DDRAWSURFACE_LCL lcl;
     TEX *t = stage < FF_MAX_STAGES ? tex_of(c, stage, &lcl) : NULL;
-    return !t ? 0 : t->nface == 6 ? IR_TEX_CUBE : IR_TEX_2D;
+    return !t ? 0 : t->depth ? IR_TEX_3D : t->nface == 6 ? IR_TEX_CUBE : IR_TEX_2D;
 }
 
 /* Colour keying (D3DRENDERSTATE_COLORKEYENABLE, shader/frontend/design.md
@@ -722,7 +753,7 @@ BOOL d3dtex_ckey(D3DCTX *c, DWORD stage, float lo[4], float hi[4])
  * as CLAMP_TO_EDGE"). The driver's settings may force anisotropic
  * filtering (api.h settings.aniso, texmap.h), read through hal_settings,
  * so a change reaches a running game within HAL_SETTINGS_MS. */
-static DWORD sampler(const D3DCTX *c, DWORD stage, DWORD dbg, BOOL cube)
+static DWORD sampler(const D3DCTX *c, DWORD stage, DWORD dbg, BOOL cube, BOOL volume)
 {
     const DWORD *s = c->ts[stage];
     struct texmap_ts in;
@@ -740,7 +771,8 @@ static DWORD sampler(const D3DCTX *c, DWORD stage, DWORD dbg, BOOL cube)
     in.max_mip_level = s[D3DTSS_MAXMIPLEVEL];
     in.border = s[D3DTSS_BORDERCOLOR];
     texmap_sampler(&g, &in, (dbg & D3D_PSDBG_POINT) != 0, (dbg & D3D_PSDBG_CLAMP) != 0, cube,
-                   hal_settings(FALSE)->aniso);
+                   volume ? 0 : hal_settings(FALSE)->aniso);
+    if (volume) g.max_aniso = 1;        /* not offered for them (caps8) */
     g3d_tsc_entry(k, &g);
     for (i = 0; i < n_tsc; i++)
         if (!memcmp(tsc_tab[i], k, sizeof k)) return i;
@@ -848,6 +880,67 @@ void d3dtex_blt(D3DCTX *c, const D3DHAL_DP2TEXBLT *b)
     }
 }
 
+/* D3DDP2OP_VOLUMEBLT (UpdateTexture of a volume, and the runtime's own
+ * copy of a managed one): a box of the source volume to a corner of the
+ * destination, in every mip level both have, by the CPU like TEXBLT. */
+void d3dtex_volume_blt(D3DCTX *c, const D3DHAL_DP2VOLUMEBLT *b)
+{
+    LPDDRAWI_DDRAWSURFACE_LCL dst = b->dwDDDestSurface ? d3d_surface(c->ddlcl, b->dwDDDestSurface) : NULL,
+                              src = b->dwDDSrcSurface ? d3d_surface(c->ddlcl, b->dwDDSrcSurface) : NULL;
+    struct vol_copy v;
+    DWORD lv;
+    static DWORD n_lost;
+    flush_needed = TRUE;                /* the copy writes texels the cache may hold */
+    if (!b->dwDDDestSurface) return;
+    v.x0 = b->srcBox.Left;
+    v.y0 = b->srcBox.Top;
+    v.z0 = b->srcBox.Front;
+    v.x1 = b->srcBox.Right;
+    v.y1 = b->srcBox.Bottom;
+    v.z1 = b->srcBox.Back;
+    v.x = b->dwDestX;
+    v.y = b->dwDestY;
+    v.z = b->dwDestZ;
+    D3D_LOG("VOLUMEBLT: handle %lu to handle %lu, box %lu,%lu,%lu - %lu,%lu,%lu to %lu,%lu,%lu", b->dwDDSrcSurface,
+            b->dwDDDestSurface, (DWORD)v.x0, (DWORD)v.y0, (DWORD)v.z0, (DWORD)v.x1, (DWORD)v.y1, (DWORD)v.z1, (DWORD)v.x,
+            (DWORD)v.y, (DWORD)v.z);
+    if (!dst || !src || !vol_depth(dst) || !vol_depth(src)) {
+        if (n_lost++ < 8)
+            hal_log("ctx %lu: VOLUMEBLT from handle %lu to handle %lu: no such volume, not copied", c->id, b->dwDDSrcSurface,
+                    b->dwDDDestSurface);
+        return;
+    }
+    for (lv = 0; dst && src && lv < MAX_LEVELS; lv++) {
+        struct vol_level s, t;
+        BYTE *sp, *dp;
+        DWORD sbpb, dbpb, sbw, dbw, spitch, dpitch, row, rows, y, z;
+        u32 w, h, d;
+        SURFREC *sr = surf_of(src->lpGbl), *dr = surf_of(dst->lpGbl);
+        if (!texels(src, &sp, &spitch, &sbpb, &sbw) || !texels(dst, &dp, &dpitch, &dbpb, &dbw) || sbpb != dbpb || sbw != dbw)
+            break;
+        s.w = src->lpGbl->wWidth;
+        s.h = src->lpGbl->wHeight;
+        s.d = vol_depth(src);
+        s.slice = sr ? sr->slice : (DWORD)src->lpGbl->lSlicePitch;
+        t.w = dst->lpGbl->wWidth;
+        t.h = dst->lpGbl->wHeight;
+        t.d = vol_depth(dst);
+        t.slice = dr ? dr->slice : (DWORD)dst->lpGbl->lSlicePitch;
+        if (!vol_clip(&v, &s, &t, &w, &h, &d)) break;
+        row = (w + sbw - 1) / sbw * sbpb;
+        rows = (h + sbw - 1) / sbw;
+        PROF_BYTES(PB_CPUCOPY, row * rows * d);
+        for (z = 0; z < d; z++)
+            for (y = 0; y < rows; y++)
+                CopyMemory(dp + (v.z + z) * t.slice + (v.y / dbw + y) * dpitch + v.x / dbw * dbpb,
+                           sp + (v.z0 + z) * s.slice + (v.y0 / sbw + y) * spitch + v.x0 / sbw * sbpb, row);
+        if (dr) dr->cpu_written = TRUE;
+        vol_next(&v);
+        dst = next_level(dst);
+        src = next_level(src);
+    }
+}
+
 /* A level whose copy is not its texels (CONV_L6V5U5, CONV_P8): the CPU
  * converts the surface's rows into the vertex ring, in bands of at most
  * CONV_BAND bytes, and the 2D engine copies each band into its rows of
@@ -905,6 +998,26 @@ static void upload(TEX *t, DWORD k, DWORD l, const u32 *pal)
         upload_conv(t, r, &lv, off, pal);
         return;
     }
+    if (r->depth) {                     /* a volume: slice by slice */
+        DWORD y, z, aligned = (row + 63) & ~63ul;
+        PROF_COUNT(PK_TEXUP, 1);
+        PROF_BYTES(PB_GPUCOPY, row * rows * r->depth);
+        for (z = 0; z < r->depth; z++) {
+            BOOL ring = pitch % 64 || (z * r->slice) % 256;     /* packed DXT rows, or a start the 2D engine does not take */
+            src = r->gpu + z * r->slice;
+            if (ring) {
+                BYTE *dst = d3dhw_ring(aligned * rows + 256, &src);
+                if (!dst) return;
+                dst += (DWORD)((256 - (src & 255)) & 255);
+                src = (src + 255) & ~(u64)255;
+                for (y = 0; y < rows; y++)
+                    CopyMemory(dst + y * aligned, (const BYTE *)r->cpu + z * r->slice + y * pitch, row);
+            }
+            blt_copy_slice(t->gpu + off + g3d_tex_zslice(&lv, z), tm, lv.depth, src, ring ? aligned : pitch,
+                           row / f->cpb, rows, f->copy);
+        }
+        return;
+    }
     if (pitch % 64) {                   /* rows the 2D engine does not take: realigned by the CPU */
         DWORD y, aligned = (row + 63) & ~63ul;
         BYTE *dst = d3dhw_ring(aligned * rows + 256, &src);
@@ -920,6 +1033,47 @@ static void upload(TEX *t, DWORD k, DWORD l, const u32 *pal)
     blt_copy(t->gpu + off, 0, tm, src, pitch, 0, row / f->cpb, rows, f->copy);
 }
 
+/* An application's pixel shader samples a stage without a texture:
+ * opaque black, as DirectX 8 and 9 have it (Wine's dummy textures,
+ * WINED3D_LEGACY_UNBOUND_RESOURCE_COLOR). Without a binding of its own the
+ * unit keeps the texture of an earlier draw: Halo's lights showed one
+ * (d3d8test, "a stage without a texture"). A 1x1 texture whose components
+ * come from the entry, 0 0 0 1, never from its texel. Its address is the
+ * table's own, linear memory: so the entry says pitch layout (Mesa's
+ * nv50_create_texture_view without a memtype), else the card traps
+ * LINEAR_MISMATCH at each draw. */
+static void bind_null(D3DCTX *c, DWORD stage, DWORD dbg)
+{
+    DWORD tsc;
+    if (!null_tic) {
+        u32 *e = (u32 *)(d3dhw_txc_cpu() + NULL_TIC * 32);
+        u64 at = d3dhw_txc_gpu();
+        e[0] = G3D_TIC0(A8B8G8R8, UNORM, UNORM, UNORM, UNORM, ZERO, ZERO, ZERO, ONE_FLOAT);
+        e[1] = (u32)at;
+        e[2] = 0x00001000u | NV_TIC_2_BORDER_SOURCE_COLOR | NV_TIC_2_NORMALIZED_COORDS | NV_TIC_2_LAYOUT_PITCH |
+               NV_TIC_2_TEXTURE_TYPE_TWO_D_NO_MIPMAP | ((u32)(at >> 32) & 0xffu);
+        e[3] = 256;                     /* pitch */
+        e[4] = 1;                       /* width */
+        e[5] = 1u << 16 | 1u;           /* depth, height */
+        e[6] = e[7] = 0;
+        (void)*(volatile u32 *)&e[7];
+        null_tic = TRUE;
+        flush_needed = TRUE;
+    }
+    tsc = sampler(c, stage, dbg, TRUE, FALSE); /* clamped: a border colour never shows */
+    if (flush_needed) {
+        g3d_tex_flush(chan_pb());
+        PROF_COUNT(PK_TEXFLUSH, 1);
+        flush_needed = FALSE;
+    }
+    if (bound_tic[stage] != NULL_TIC || bound_tsc[stage] != tsc) {
+        g3d_tex_bind(chan_pb(), 2, stage, NULL_TIC, tsc);
+        PROF_COUNT(PK_TEXBINDHW, 1);
+        bound_tic[stage] = NULL_TIC;
+        bound_tsc[stage] = tsc;
+    }
+}
+
 /* Before a draw that samples the stage's texture as texture unit `stage`
  * of the fragment program: the block-linear copy brought up to date, the
  * sampler, the binding. */
@@ -932,6 +1086,7 @@ void d3dtex_bind(D3DCTX *c, DWORD stage, DWORD dbg)
     PROF_PUSH(PC_TEX);
     PROF_COUNT(PK_TEXBIND, 1);
     if (!(t = tex_of(c, stage, &lcl))) {
+        bind_null(c, stage, dbg);
         PROF_POP(PC_TEX);
         return;
     }
@@ -985,7 +1140,7 @@ void d3dtex_bind(D3DCTX *c, DWORD stage, DWORD dbg)
         }
         flush_needed = TRUE;
     }
-    tsc = sampler(c, stage, dbg, t->nface == 6);
+    tsc = sampler(c, stage, dbg, t->nface == 6, t->depth != 0);
     if (flush_needed) {
         g3d_tex_flush(chan_pb());
         PROF_COUNT(PK_TEXFLUSH, 1);
@@ -997,6 +1152,17 @@ void d3dtex_bind(D3DCTX *c, DWORD stage, DWORD dbg)
         bound_tic[stage] = slot;
         bound_tsc[stage] = tsc;
     }
-    t->seq = tic_seq[slot] = blk->halLastSeq + 1 ? blk->halLastSeq + 1 : 1;   /* the draw goes out with the next kick */
+    t->seq = tic_seq[slot] = next_seq();    /* the upload's, and the draw's if nothing kicks before it: d3dtex_drawn */
     PROF_POP(PC_TEX);
+}
+
+/* The draw that samples the stages in mask is written: what it reads is
+ * read until the next kick. d3dtex_bind could not know that kick yet,
+ * since a later stage's upload or resolve and the vertex ring may have
+ * kicked after it. Until here in_draw() kept the draw's textures. */
+void d3dtex_drawn(DWORD mask)
+{
+    DWORD k, seq = next_seq();
+    for (k = 0; k < FF_MAX_STAGES; k++)
+        if ((mask & (1u << k)) && cur[k] && cur[k]->tic) cur[k]->seq = tic_seq[cur[k]->tic - 1] = seq;
 }

@@ -27,6 +27,9 @@
 #define G3D_VP_SEG      (0u << 19)
 #define G3D_FP_SEG      (2u << 19)
 #define G3D_SEG_SIZE    (1u << 19)
+/* No geometry programs here: the vertex programs may have their segment too */
+#define G3D_VP_SIZE     (2u << 19)
+#define G3D_FP_SIZE     (1u << 19)
 #define G3D_TLS_SIZE    (64u * 8u * 2u * 32u * 32u)        /* 1 MiB */
 #define G3D_TLS_LOG     3u                                 /* log2(64 / 8) */
 #define G3D_STACK_SIZE  (8u * 2u * 32u * 64u * 8u)         /* 256 KiB */

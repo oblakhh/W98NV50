@@ -284,8 +284,9 @@ Good documents are part of a change. The rules are few:
   link to it from elsewhere.
 - **Write what is true today**, in plain, short sentences. How
   something was found belongs into the commit message.
-- **A new game result** goes into [GAMES.md](GAMES.md), and what a
-  developer needs to know about the game into
+- **A new game result** goes into [GAMES.md](GAMES.md). Say there what
+  looks wrong: a new note gets the next free number, and the game's row
+  names it. What a developer needs to know about the game goes into
   [docs/software.md](docs/software.md).
 - `make doc-check` (part of `make test`) finds broken links and
   citations.

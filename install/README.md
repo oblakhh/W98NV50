@@ -13,7 +13,7 @@ to a user is in `INSTALL.md` section 9. The switches behind the `.reg` files are
 | File | What |
 | --- | --- |
 | `baremetal.sh` | makes `out/baremetal/W98NV50/` and `out/W98NV50-<version>.zip` from what `make win98` built |
-| `install.bat` | copies the five driver binaries into `WINDOWS\SYSTEM` for an update after the first installation, from the DOS prompt, where the running driver does not hold the files |
+| `install.bat` | copies the five driver binaries into `WINDOWS\SYSTEM` for an update after the first installation, from the DOS prompt, where the running driver does not hold the files. COMMAND.COM in plain DOS copies nothing into a folder named with a backslash at its end |
 | `devcopy.bat` | the development loop's `D:\DEVCOPY.BAT` (`docs/environment.md`) |
 | `vgamode.reg`, `nv50mode.reg` (and `.bat`, through the real-mode REGEDIT) | the colour depth in `HKLM\Config\0001\Display\Settings`: 4 (Windows starts on the INF's `MODES\4\640,480` entry, vga.drv) or 32 at 640x480 (nv50.drv again). Why Windows can be stuck on vga.drv: `docs/ddi/runtime.md` section 12 "What switches Windows to vga.drv for good" |
 | `logcom1.reg`, `logauto.reg` | `LogTo` 7 (the whole log on COM1 as well) or 0 (automatic) |

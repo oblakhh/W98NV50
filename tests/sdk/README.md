@@ -114,7 +114,7 @@ chose software or mixed vertex processing itself.
 | BumpSelfShadow, MFCPixelShader | on the HAL with pixel shaders: BumpSelfShadow's Earth bump-mapped (2026-11-07). MFCPixelShader's shaders 0-5 each compile and draw what their instructions say (2026-12-03) |
 | VolumeFog | on the HAL (A8R8G8B8 render targets): a white fog volume among green pillars, not judged against a reference (the guest has only the reduced reference device, which renders nothing) |
 | VertexShader, DolphinVS | hardware vertex processing, right |
-| VolumeTexture | volume textures not advertised: reference rasterizer |
+| VolumeTexture | right on "HAL (hw vp)": the stack of coloured slices (2026-12-29) |
 | RTPatch | patches not advertised: reference rasterizer |
 
 The table names all 34 samples. The SDK's `Direct3D/bin` directory holds

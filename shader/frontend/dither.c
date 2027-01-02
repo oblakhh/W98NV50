@@ -50,7 +50,26 @@
  * the centres are at x + 0.5 or at x, so either convention gives the
  * pixel's own X and Y.
  *
- * Cost: 13 IR instructions; test_ffkeys prints the NV50 instructions
+ * The blend form (SH_PS_DBLEND_SRCALPHA: SRCALPHA, INVSRCALPHA). A card
+ * that blends a dithered colour multiplies the dither by the layer's
+ * alpha, and what is left of it crosses no step. So the program
+ * multiplies by the source factor itself and adds the dither to the
+ * product, and the HAL sends ONE in its place. With c = sat(rgb), a =
+ * sat(alpha), D = (M + 0.5) / 16:
+ *
+ *     t    = min(1, 255 a / 8)
+ *     k    = s D - 0.5 + 0.02 - 255 c (1 - s n / 255)
+ *     rgb' = sat(c a + t k / 255)
+ *
+ * t takes the dither away where the layer fades out: alpha 0 writes 0 and
+ * changes no pixel. The last term of k moves the steps the card cuts at
+ * (every s) to where the levels are (every 255 / n), with the layer's
+ * own colour as the estimate of the result. Alpha 1 is the plain form's
+ * dither. The saturates are what the card does before it multiplies. The
+ * alpha leaves as it came: the card still takes INVSRCALPHA from it. The
+ * numbers that are the card's stand in dither.h.
+ *
+ * Cost: 14 IR instructions, 17 in the blend form; test_ffkeys prints the NV50 instructions
  * added for the default stage-0 program (2 of them the position's x and
  * y interpolants, many of the rest immediate loads).
  * Only in programs whose key or option asks for it; NONE emits nothing.
@@ -59,14 +78,15 @@
  */
 #include "shader.h"
 #include "frontend/ffgen.h"
+#include "frontend/dither.h"
 
 static float steps(u32 bits) { return (float)((1u << bits) - 1u); }
 
-void ffg_dither(struct ffg *g, u32 mode, s32 rgb)
+void ffg_dither(struct ffg *g, u32 mode, u32 form, s32 rgb)
 {
     s32 ps, f, b;
     u32 bits[3], c;
-    float nn[3], sc[3], mid[3];
+    float nn[3], sc[3], mid[3], cut[3];
     if (mode == SH_PS_DITHER_NONE || mode > SH_PS_DITHER_444) return;
     bits[0] = bits[2] = mode == SH_PS_DITHER_444 ? 4u : 5u;
     bits[1] = mode == SH_PS_DITHER_565 ? 6u : bits[0];
@@ -75,6 +95,7 @@ void ffg_dither(struct ffg *g, u32 mode, s32 rgb)
         nn[c] = steps(bits[c]);
         sc[c] = s / 255.0f;
         mid[c] = (s - 1.0f) * 0.5f / 255.0f;
+        cut[c] = -DBLEND_CUT(s, nn[c]);
     }
     ps = ffg_in(g, IR_SEM_POSITION, 0);
     f = ffg_temp(g);
@@ -95,8 +116,19 @@ void ffg_dither(struct ffg *g, u32 mode, s32 rgb)
     ffg_op2(g, IR_OP_DP4, ffg_dt(f, IR_MASK_Z), ffg_t(b), ffg_l(0.5f, 0.75f, 0.125f, 0.1875f));
     ffg_op2(g, IR_OP_ADD, ffg_dt(f, IR_MASK_Z), ffg_t(f), ffg_neg(ffg_rep(ffg_t(f), FFG_X)));
     ffg_op(g, IR_OP_MAD, ffg_dt(f, IR_MASK_Z), ffg_rep(ffg_t(f), FFG_Y), ffg_l1(-0.25f), ffg_t(f));
-    /* b.xyz = q = floor(rgb n + (M + 0.5) / 16); rgb = sat((s q + (s - 1) / 2) / 255) */
     ffg_op2(g, IR_OP_ADD, ffg_dt(f, IR_MASK_Z), ffg_t(f), ffg_l1(1.0f / 32.0f));
+    if (form == SH_PS_DBLEND_SRCALPHA) {
+        /* b = (c, a) saturated, f.w = t, f.xyz = k / 255; rgb = sat(c a + t k / 255) */
+        ffg_sat(g, ffg_dt(b, IR_MASK_XYZW), ffg_t(rgb));
+        ffg_op2(g, IR_OP_MUL, ffg_dt(f, IR_MASK_W), ffg_t(b), ffg_l1(255.0f / DBLEND_WHOLE))->dst.sat = 1;
+        ffg_op(g, IR_OP_MAD, ffg_dt(f, IR_MASK_XYZ), ffg_rep(ffg_t(f), FFG_Z), ffg_l(sc[0], sc[1], sc[2], 0.0f),
+               ffg_l1((DBLEND_TIE - DBLEND_ROUND) / 255.0f));
+        ffg_op(g, IR_OP_MAD, ffg_dt(f, IR_MASK_XYZ), ffg_t(b), ffg_l(cut[0], cut[1], cut[2], 0.0f), ffg_t(f));
+        ffg_op2(g, IR_OP_MUL, ffg_dt(f, IR_MASK_XYZ), ffg_t(f), ffg_rep(ffg_t(f), FFG_W));
+        ffg_op(g, IR_OP_MAD, ffg_dt(rgb, IR_MASK_XYZ), ffg_t(b), ffg_rep(ffg_t(b), FFG_W), ffg_t(f))->dst.sat = 1;
+        return;
+    }
+    /* b.xyz = q = floor(rgb n + (M + 0.5) / 16); rgb = sat((s q + (s - 1) / 2) / 255) */
     ffg_op(g, IR_OP_MAD, ffg_dt(b, IR_MASK_XYZ), ffg_t(rgb), ffg_l(nn[0], nn[1], nn[2], 1.0f), ffg_rep(ffg_t(f), FFG_Z));
     ffg_op1(g, IR_OP_FLR, ffg_dt(b, IR_MASK_XYZ), ffg_t(b));
     ffg_op(g, IR_OP_MAD, ffg_dt(rgb, IR_MASK_XYZ), ffg_t(b), ffg_l(sc[0], sc[1], sc[2], 0.0f),

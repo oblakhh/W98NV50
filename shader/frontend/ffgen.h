@@ -108,8 +108,10 @@ void ffg_fog(struct ffg *g, u32 mode, const struct ffg_fog *c, s32 rgb);
 
 /* dither.c: D3DRS_DITHERENABLE into a 16-bpp target on temp rgb.xyz
  * (saturated); mode is enum sh_ps_dither (= enum ffps_dither), NONE
- * emits nothing */
-void ffg_dither(struct ffg *g, u32 mode, s32 rgb);
+ * emits nothing. form is enum sh_ps_dblend (= enum ffps_dblend): with a
+ * form the rgb leaves multiplied by the blend's source factor, from
+ * rgb.w, which stays */
+void ffg_dither(struct ffg *g, u32 mode, u32 form, s32 rgb);
 
 /* a2c.c: transparency antialiasing's sharpened alpha on temp cur.w:
  * width SH_PS_A2C_NONE emits nothing, 1..254 is the constant k,

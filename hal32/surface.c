@@ -12,11 +12,45 @@
  */
 #include "hal.h"
 #include "d3d/d3d.h"
+#include "d3d/volume.h"
 #include "msaa.h"
+#include "slots.h"
+#include "d3d/hidx.h"
 #include "hw/nv50_defs.h"
 
 #define MAX_SURFACES HAL_MAX_SURFACES
 static SURFREC surfs[MAX_SURFACES];
+static struct slots live;               /* surfs[] in use: handle not 0 */
+static struct hidx by_cpu;              /* surfs[] by cpu (owner 0): linked while the record is in use */
+SASSERT(MAX_SURFACES <= HIDX_SLOTS, surfs_hidx);
+
+/* the slot for a new record, MAX_SURFACES: none */
+static DWORD rec_find(void)
+{
+    DWORD i;
+    for (i = live.low; i < live.top && surfs[i].handle; i++)
+        ;
+    live.low = i;
+    return i;
+}
+
+/* record i is in use (its handle set), its memory is at cpu */
+static void rec_took(DWORD i, DWORD cpu)
+{
+    surfs[i].cpu = cpu;
+    hidx_insert(&by_cpu, i, 0, cpu);
+    slots_took(&live, i);
+}
+
+static void rec_clear(SURFREC *r)
+{
+    DWORD i = (DWORD)(r - surfs);
+    hidx_remove(&by_cpu, i, 0, r->cpu);
+    ZeroMemory(r, sizeof *r);
+    slots_freed(&live, i);
+    while (live.top && !surfs[live.top - 1].handle) live.top--;
+}
+
 /* Two budgets (2026-11-10, hal32/design.md section 5, "Two budgets";
  * docs/architecture.md: Windows sees at most the capped total, the GPU's own
  * copies use the VRAM beyond it):
@@ -104,13 +138,13 @@ SURFREC *surf_of(LPDDRAWI_DDRAWSURFACE_GBL g)
         return &surfs[i - 1];
     /* flip chain buffers: DirectDraw moves the memory between the chain's
      * surfaces on Flip, so look them up by address */
-    if (blk && blk->halFlipChain)
-        for (i = 0; i < MAX_SURFACES; i++)
-            if (surfs[i].handle == WINDOW_HANDLE && surfs[i].cpu == (DWORD)g->fpVidMem &&
-                surfs[i].bpp == blk->cur.bpp && surfs[i].pitch == blk->cur.pitch) {
-                g->dwReserved1 = i + 1;
-                return &surfs[i];
-            }
+    if (blk && blk->halFlipChain && (i = surf_index_at((DWORD)g->fpVidMem)) != 0) {
+        SURFREC *r = &surfs[i - 1];
+        if (r->handle == WINDOW_HANDLE && r->bpp == blk->cur.bpp && r->pitch == blk->cur.pitch) {
+            g->dwReserved1 = i;
+            return r;
+        }
+    }
     return NULL;
 }
 
@@ -118,7 +152,7 @@ SURFREC *surf_of(LPDDRAWI_DDRAWSURFACE_GBL g)
 void surf_recs(DWORD key, struct hal_recs *r)
 {
     DWORD i;
-    for (i = 0; i < MAX_SURFACES; i++) {
+    for (i = 0; i < live.top; i++) {
         const SURFREC *s = &surfs[i];
         if (!s->handle || s->owner != key) continue;
         r->surfs++;
@@ -136,8 +170,8 @@ DWORD surf_index_at(DWORD cpu)
 {
     DWORD i;
     if (!cpu) return 0;
-    for (i = 0; i < MAX_SURFACES; i++)
-        if (surfs[i].handle && surfs[i].cpu == cpu) return i + 1;
+    for (i = hidx_first(&by_cpu, 0, cpu); i != HIDX_END; i = hidx_next(&by_cpu, i))
+        if (surfs[i].cpu == cpu) return i + 1;
     return 0;
 }
 
@@ -251,7 +285,7 @@ static void surf_free(SURFREC *r)
         vid_gpu_used -= r->zs_pitch * r->height;
     }
     if (!r->sys) vid_used -= r->size;
-    ZeroMemory(r, sizeof *r);
+    rec_clear(r);
 }
 
 /* The sweep (hal.h): the records key made, freed as the fault answers
@@ -263,7 +297,7 @@ void surf_sweep(DWORD key, struct hal_recs *r)
     DWORD i, chain = 0;
     sweeping = 1;
     sweep_bo_errors = 0;
-    for (i = 0; i < MAX_SURFACES; i++) {
+    for (i = 0; i < live.top; i++) {
         SURFREC *s = &surfs[i];
         if (!s->handle || s->owner != key) continue;
         r->surfs++;
@@ -279,7 +313,7 @@ void surf_sweep(DWORD key, struct hal_recs *r)
         surf_free(s);
     }
     if (chain) {
-        for (i = 0; i < MAX_SURFACES; i++)
+        for (i = 0; i < live.top; i++)
             if (surfs[i].handle == WINDOW_HANDLE) swept_note(surfs[i].gbl);
         chain_free("swept: its process ended without DirectDraw's cleanup of it");
     }
@@ -385,16 +419,24 @@ static DWORD ms_app_of(LPDDRAWI_DDRAWSURFACE_LCL s)
     return s->lpSurfMore ? s->lpSurfMore->ddsCapsEx.dwCaps3 & DDSCAPS3_MULTISAMPLE_MASK : 0;
 }
 
+/* a volume texture's level: DDSCAPS2_VOLUME, the slices in dwCaps4's low
+ * word (dwVolumeDepth) */
+DWORD vol_depth(LPDDRAWI_DDRAWSURFACE_LCL s)
+{
+    DWORD d;
+    if (!s->lpSurfMore || !(s->lpSurfMore->ddsCapsEx.dwCaps2 & DDSCAPS2_VOLUME)) return 0;
+    d = s->lpSurfMore->ddsCapsEx.dwCaps4 & 0xFFFF;
+    return d ? d : 1;
+}
+
 static HRESULT surf_alloc(LPDDRAWI_DDRAWSURFACE_LCL s, DWORD bpp)
 {
     LPDDRAWI_DDRAWSURFACE_GBL g = s->lpGbl;
     struct nv50_bo_alloc_in in;
     struct nv50_bo_alloc_out out, zout;
-    DWORD i, pitch, e, rows = g->wHeight, ms_app = ms_app_of(s), ms = 1, zc, zin_kind = 0;
+    DWORD i, pitch, e, rows = g->wHeight, ms_app = ms_app_of(s), ms = 1, zc, zin_kind = 0, depth = vol_depth(s);
     BOOL zeta = (s->ddsCaps.dwCaps & DDSCAPS_ZBUFFER) != 0, stencil = FALSE, sys = FALSE;
-    for (i = 0; i < MAX_SURFACES && surfs[i].handle; i++)
-        ;
-    if (i == MAX_SURFACES) return DDERR_OUTOFVIDEOMEMORY;
+    if ((i = rec_find()) == MAX_SURFACES) return DDERR_OUTOFVIDEOMEMORY;
     pitch = ((DWORD)g->wWidth * (bpp / 8) + 63) & ~63ul;     /* the 2D engine wants pitch % 64 == 0 */
     if ((s->dwFlags & DDRAWISURF_HASPIXELFORMAT) && (g->ddpfSurface.dwFlags & DDPF_FOURCC) && is_dxt(g->ddpfSurface.dwFourCC)) {
         /* DXTn: rows of 4x4 blocks packed one after the other, as
@@ -419,7 +461,7 @@ static HRESULT surf_alloc(LPDDRAWI_DDRAWSURFACE_LCL s, DWORD bpp)
         in.memtype = nv50_ms_kind(stencil ? NV_G80_STORAGE_TYPE_Z32_S8_X24_MS1 : NV_G80_STORAGE_TYPE_Z32_MS1,
                                   stencil ? 64 : 32, ms);
     }
-    in.size = (u64)pitch * rows;
+    in.size = (u64)pitch * rows * (depth ? depth : 1);
     if (hal_pal_on && !zeta && bpp == 8 && (s->ddsCaps.dwCaps & DDSCAPS_TEXTURE) &&
         (s->dwFlags & DDRAWISURF_HASPIXELFORMAT) && (g->ddpfSurface.dwFlags & DDPF_PALETTEINDEXED8)) {
         /* a P8 texture's indices: system memory, which the CPU reads
@@ -495,7 +537,7 @@ static HRESULT surf_alloc(LPDDRAWI_DDRAWSURFACE_LCL s, DWORD bpp)
     surfs[i].gbl = g;
     swept_forget(g);                    /* the global lives again: no longer a swept one's */
     surfs[i].handle = out.handle;
-    surfs[i].cpu = out.cpu_lin;
+    rec_took(i, out.cpu_lin);
     surfs[i].gpu = out.gpu;
     surfs[i].size = (DWORD)out.size;
     if (zc) {
@@ -508,6 +550,13 @@ static HRESULT surf_alloc(LPDDRAWI_DDRAWSURFACE_LCL s, DWORD bpp)
     surfs[i].pitch = pitch;
     surfs[i].width = g->wWidth;
     surfs[i].height = g->wHeight;
+    if (depth) {                        /* the slices one after the other; the runtime hands lSlicePitch on */
+        surfs[i].depth = depth;
+        surfs[i].slice = pitch * rows;
+        g->lSlicePitch = (LONG)(pitch * rows);
+        D3D_LOG("CreateSurface: volume level %lux%lux%lu, %lu bpp, slice %lu", (DWORD)g->wWidth, (DWORD)g->wHeight, depth, bpp,
+                pitch * rows);
+    }
     surfs[i].bpp = bpp;
     surfs[i].alpha = (s->dwFlags & DDRAWISURF_HASPIXELFORMAT) && (g->ddpfSurface.dwFlags & DDPF_ALPHAPIXELS);
     surfs[i].zeta = zeta;
@@ -560,7 +609,8 @@ static HRESULT surf_alloc(LPDDRAWI_DDRAWSURFACE_LCL s, DWORD bpp)
                 vid_used += (DWORD)tout.size;
             }
             g->fpVidMem = tout.cpu_lin;
-            surfs[i].cpu = tout.cpu_lin;    /* surf_of matches cpu against fpVidMem; the depth's mapping is unused */
+            hidx_remove(&by_cpu, i, 0, surfs[i].cpu);
+            rec_took(i, tout.cpu_lin);      /* surf_of matches cpu against fpVidMem; the depth's mapping is unused */
             /* the R32 staging buffer of the raw copies (zeta_resolve /
              * zeta_upload): system memory when the core maps one (cached
              * reads for the conversion), else VRAM; GPU budget */
@@ -613,12 +663,12 @@ static HRESULT surf_alloc(LPDDRAWI_DDRAWSURFACE_LCL s, DWORD bpp)
 static void chain_free(const char *why)
 {
     DWORD i, n = 0;
-    for (i = 0; i < MAX_SURFACES; i++)
+    for (i = 0; i < live.top; i++)
         if (surfs[i].handle == WINDOW_HANDLE) {
             chan_wait(surfs[i].last_seq, PW_FREE);
             d3dhw_forget(&surfs[i]);
             shadow_free(&surfs[i]);
-            ZeroMemory(&surfs[i], sizeof surfs[i]);
+            rec_clear(&surfs[i]);
             n++;
         }
     flip_reset();
@@ -641,9 +691,7 @@ static HRESULT chain_alloc(LPDDHAL_CREATESURFACEDATA d)
     for (i = 0; i < n; i++) {
         LPDDRAWI_DDRAWSURFACE_LCL s = d->lplpSList[i];
         LPDDRAWI_DDRAWSURFACE_GBL g = s->lpGbl;
-        for (k = 0; k < MAX_SURFACES && surfs[k].handle; k++)
-            ;
-        if (k == MAX_SURFACES) return DDERR_OUTOFVIDEOMEMORY;
+        if ((k = rec_find()) == MAX_SURFACES) return DDERR_OUTOFVIDEOMEMORY;
         off = (s->ddsCaps.dwCaps & (DDSCAPS_PRIMARYSURFACE | DDSCAPS_FRONTBUFFER)) ? 0 : frame * slot++;
         ZeroMemory(&surfs[k], sizeof surfs[k]);
         surfs[k].owner = hal_process_key();
@@ -651,9 +699,9 @@ static HRESULT chain_alloc(LPDDHAL_CREATESURFACEDATA d)
         surfs[k].gbl = g;
         swept_forget(g);
         surfs[k].handle = WINDOW_HANDLE;
+        rec_took(k, blk->fbFlat + off);
         surfs[k].window = TRUE;
         surfs[k].win_off = off;
-        surfs[k].cpu = blk->fbFlat + off;
         surfs[k].gpu = fb_gpu + blk->fbOffset + off;   /* the window from the framebuffer's base (API 5) */
         surfs[k].size = frame;
         surfs[k].pitch = pitch;
@@ -675,11 +723,11 @@ static HRESULT chain_alloc(LPDDHAL_CREATESURFACEDATA d)
     if (chan_ready()) {
         DWORD seq;
         wait_gdi();
-        for (i = 0; i < MAX_SURFACES; i++)
+        for (i = 0; i < live.top; i++)
             if (surfs[i].handle == WINDOW_HANDLE)
                 blt_black(surfs[i].gpu, pitch, surfs[i].width, surfs[i].height, surfs[i].bpp);
         if ((seq = chan_submit()) != 0) {
-            for (i = 0; i < MAX_SURFACES; i++)
+            for (i = 0; i < live.top; i++)
                 if (surfs[i].handle == WINDOW_HANDLE) surfs[i].last_seq = seq;
             chan_wait(seq, PW_BLT);
         }
@@ -871,6 +919,26 @@ static DWORD Lock32_body(LPDDHAL_LOCKDATA d)
         }
     }
     if (!r || (r->window && r->win_off < blk->cur.pitch * blk->cur.height)) wait_gdi();
+    if (r && r->depth && d->bHasRect) {
+        struct vol_level v;             /* a box packed into the rectangle, without a flag that says so: its
+                                         * address from here (d3d8test volume with dynamic textures) */
+        DWORD off;
+        v.w = r->width;
+        v.h = r->height;
+        v.d = r->depth;
+        v.side = r->fourcc ? 4 : 1;     /* DXT: blocks of 4x4 texels */
+        v.bpb = r->bpp * v.side * v.side / 8;
+        v.pitch = r->pitch;
+        v.slice = r->slice;
+        off = vol_lock_offset(&v, (DWORD)d->rArea.left, (DWORD)d->rArea.top, (DWORD)d->rArea.right, (DWORD)d->rArea.bottom);
+        if (off == ~0ul) {
+            d->ddRVal = DDERR_INVALIDRECT;
+            return DDHAL_DRIVER_HANDLED;
+        }
+        d->lpSurfData = (LPVOID)(d->lpDDSurface->lpGbl->fpVidMem + off);
+        d->ddRVal = DD_OK;
+        return DDHAL_DRIVER_HANDLED;
+    }
     return DDHAL_DRIVER_NOTHANDLED;
 }
 

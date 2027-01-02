@@ -935,10 +935,9 @@ up:
   group, the shared enable is in `GL_TEXTURE_BIT` and `GL_ENABLE_BIT`.
 
 **The program cache, constants, bindings** (`draw.c`): fixed-function
-keys hashed, looked up linearly by hash in a table of 128 programs
-(`GL_MAX_PROGS`), compiled by the shader compiler, each program at a fresh
-offset of its code segment, the whole cache reset after an idle wait
-when a segment is full. Constants are uploaded as differences against
+keys hashed, looked up in a table of 512 programs and compiled by the
+shader compiler. A full cache drops the programs used longest ago, as the
+HAL's does (`pushbuf/pcache.h`, `hal32/design.md` section 22). Constants are uploaded as differences against
 a shadow (`g3d_cb_update`). The units' TIC/TSC entries are bound before
 the programs, whose keys follow what the units sample.
 `VERTEX_ARRAY_FLUSH` comes after every copy (the vertex fetch keeps data across draws,
@@ -1176,6 +1175,12 @@ Measured in the reference VM at 59.95 Hz (`gltest swap:interval`, 32 and 16 bpp,
 2026-11-16): interval 1 59.95 frames a second, 2 29.97, 3 19.98, 0 above
 30000. The tab's vsync on with interval 0 gives 59.95, off with interval
 1 above 30000. A 30 fps limit gives 29.97, 45 fps 44.98, 200 fps 199.3.
+
+**Tearing.** V-sync follows the primary screen. A second screen runs on
+its own clock and can show tearing. `gldemo`'s bar in full screen, recorded
+from the primary screen of the test PC with the capture card (the 8800 GT,
+2027-01-01): no torn frame in 844 with V-sync on, 140 torn of 211 with it
+off.
 
 **Why a copy and not a flip.** Flips need the back buffer inside the
 scanout window, which the HAL's flip chains own, and a way back to GDI's

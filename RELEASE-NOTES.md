@@ -6,7 +6,70 @@ was known not to work, newest first. To install, follow `INSTALL.md`.
 The settings are in `SETTINGS.md`, the tested games in `GAMES.md`, and
 troubleshooting and today's known limits in `TROUBLESHOOTING.md`.
 
-## W98NV50 0.14.1
+## W98NV50 0.14.2
+
+This release repairs what games ran into. Halo runs, games with many
+effects stutter less, and the old picture no longer flashes up when a
+game changes the resolution. To update from 0.14.1, follow `INSTALL.md`
+section 7.
+
+### What is new
+
+- **Halo: Combat Evolved** runs, with its lights and energy shields.
+  DirectX 8 and 9 games get volume textures and textures in the size of
+  the screen for it.
+- **Games see driver version 10.14.2.0.** They compare it with NVIDIA's
+  version numbers, and 0.14.2.0 is lower than any of those. The driver's
+  own version stays 0.14.2.
+- **Fewer stutters** in games with many effects. Unreal Tournament 2003
+  dropped a frame now and then, in Direct3D and more often in OpenGL.
+- **No leftovers of the old picture** flash up when a game changes the
+  resolution, as Thief II does for its books.
+- **Softer clouds in 16-bit Direct3D games.** See-through layers, such
+  as the clouds of Thief II, fade in much finer steps than before.
+- **Games with very many textures start in Direct3D.** The Slave Zero
+  demo ended at its start, since the driver took no more than 4096
+  pictures at once.
+- **No wrong colours from a texture that a game drops** right after
+  drawing with it, in Direct3D. The driver could free its memory while
+  the card was still using it. Versions 0.12.0 to 0.14.1 have this
+  fault. We know it from a test program, not from a game.
+- **OpenGL works after a DOS box on the VESA fallback**
+  (`NativeDisplay=0`). A new OpenGL program could fail there.
+- **`INSTALL.BAT` updates the driver from the DOS prompt.** In earlier
+  kits it said "files copied" there and copied nothing. If you updated
+  that way, you may still run an older version. The GeForce tab shows
+  which one it is.
+
+### What it needs
+
+The same cards and the same Windows as 0.14.1.
+
+### Tested with
+
+- **A real PC** with a GeForce GTS 250: the DirectDraw, Direct3D and
+  OpenGL test programs, without a failure, and OpenGL after a
+  full-screen DOS box on the VESA fallback.
+- **Games** there: Halo, Thief II and its demo, Gunman Chronicles,
+  Half-Life: Uplink, Max Payne, Motorhead, Quake 2, Return to Castle
+  Wolfenstein, Shadows of the Empire and its demo, Unreal Tournament,
+  the demos of Unreal Tournament 2003 and 2004, Deus Ex, 3DMark2000,
+  and Duke Nukem 3D at 800x600.
+- **A second PC** with a GeForce 8800 GT and two screens, with an
+  earlier build of this version: the same test programs and six
+  games. That build had neither the softer clouds nor the two texture
+  repairs yet.
+- **The Slave Zero demo** ran in Direct3D in a virtual machine only.
+
+### Known issues and limits
+
+- **An HDMI screen can stay dark in a full-screen DOS box** when a
+  second screen is on.
+- **Halo shows no bullet marks.** Its "Decals" setting stays off.
+- The other limits of 0.14.1 stay. See `TROUBLESHOOTING.md` "Known
+  limits".
+
+## W98NV50 0.14.1 (2026-12-31)
 
 To update from 0.14.0, follow `INSTALL.md` section 7.
 

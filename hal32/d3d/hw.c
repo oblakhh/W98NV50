@@ -134,6 +134,7 @@ void d3dhw_state_lost(void)
 DWORD d3dhw_code_cpu(void) { return hw.cpu[0]; }
 DWORD d3dhw_epoch(void) { return hw.ready ? hw.epoch : 0; }
 DWORD d3dhw_txc_cpu(void) { return hw.cpu[3]; }
+u64 d3dhw_txc_gpu(void) { return hw.gpu[3]; }
 u64   d3dhw_cb_gpu(void) { return hw.gpu[4]; }
 
 /* A segment about to be written from its start: wait for the fence of

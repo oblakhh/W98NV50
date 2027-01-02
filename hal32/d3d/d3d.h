@@ -128,6 +128,7 @@ typedef struct {
     /* the lean (window depth) prepare chose for the draw on a scaled
      * 24-bit Z buffer (zbias.h zbias_lean24, hal32/design.md 14) */
     double zlean;
+    BOOL plain_dither;                  /* BlendDither 4, read at ContextCreate: no dither through the blend (dblend.h) */
     /* item 12 (guard.c): faults caught in this context's entries; at
      * SEH_CTX_MAX (16) it is dead: ctx_of does not find it, so its
      * entries answer D3DHAL_CONTEXT_BAD without running, until
@@ -197,9 +198,11 @@ DWORD    d3dhw_epoch(void);             /* 0: no 3D context (none is made); else
 /* where in each code segment the internal programs are (zpass.c): the
  * program cache (draw.c) stays below, the 4 KiB the GP prefetches past
  * the end follow (g3d.h G3D_CODE_SIZE) */
-#define  D3D_CODE_INTERNAL (G3D_SEG_SIZE - 0x3000u)
+#define  D3D_VP_INTERNAL (G3D_VP_SIZE - 0x3000u)
+#define  D3D_FP_INTERNAL (G3D_FP_SIZE - 0x3000u)
 #define  D3D_CODE_INTERNAL_SIZE 0x2000u
 DWORD    d3dhw_txc_cpu(void);           /* CPU address of the TIC table (TSC table at G3D_TSC_OFF) */
+u64      d3dhw_txc_gpu(void);
 u64      d3dhw_cb_gpu(void);            /* constant buffers, G3D_CB_MAX each */
 BYTE    *d3dhw_ring(DWORD n, u64 *gpu); /* vertex ring space */
 void     d3dhw_ring_fence(DWORD seq);
@@ -252,13 +255,14 @@ void tnl_lights(D3DCTX *c);                     /* enabled lights into c->ff */
 void tnl_constants(D3DCTX *c, float (*k)[4], const BYTE *order, DWORD nvec);
 
 /* texture.c: textures (D3) */
-DWORD d3dtex_target(D3DCTX *c, DWORD stage);  /* IR_TEX_2D / IR_TEX_CUBE of the stage's texture, 0 = none */
+DWORD d3dtex_target(D3DCTX *c, DWORD stage);  /* IR_TEX_2D / _CUBE / _3D of the stage's texture, 0 = none */
 /* the stage's texture has a source colour key: its range for the pixel
  * program (ffconst.h FFPS_C_CKEY_LO / HI) */
 BOOL  d3dtex_ckey(D3DCTX *c, DWORD stage, float lo[4], float hi[4]);
 /* up to date, with its sampler, as fragment unit `stage`; dbg: the
  * PsDebug sampler bits (D3D_PSDBG_*) for this draw, 0 normally */
 void d3dtex_bind(D3DCTX *c, DWORD stage, DWORD dbg);
+void d3dtex_drawn(DWORD mask);          /* after the draw's methods: its samplers (sampler_mask) */
 void d3dtex_forget(SURFREC *r);
 void d3dtex_reset(void);
 /* the GPU's budget is short by `need` bytes: textures' copies dropped, the
@@ -268,6 +272,7 @@ void d3ddraw_vp_cleared(void);          /* draw.c: a Clear set VIEWPORT_HORIZ (h
 void d3ddraw_cb_reset(void);            /* draw.c: the constant buffers are new memory (d3dhw_ready) */
 void d3dtex_unbind(void);
 void d3dtex_blt(D3DCTX *c, const D3DHAL_DP2TEXBLT *b);
+void d3dtex_volume_blt(D3DCTX *c, const D3DHAL_DP2VOLUMEBLT *b);
 
 /* dp2.c: DrawPrimitives2 and the other per-context calls */
 DWORD WINAPI DrawPrimitives2_32(LPD3DHAL_DRAWPRIMITIVES2DATA d);
@@ -293,6 +298,8 @@ void d3d_read_ps_debug(void);           /* context.c */
 /* The largest point the hardware draws: Mesa nv50_screen.c max_point_size
  * 64. Caps MaxPointSize (init.c); every size is clamped to it (draw.c). */
 #define D3D_MAX_POINT_SIZE 64.0f
+
+#define D3D_MAX_VOLUME 512u             /* a volume texture's side, MaxVolumeExtent */
 
 /* Pre-DX7 contexts' geometry moves up and left by this much of a pixel
  * (draw.c emit_viewport): a texel's edge on a pixel centre, which the
